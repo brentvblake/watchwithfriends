@@ -1,3 +1,14 @@
+// No console window on Windows for a release build.
+//
+// Most people open this by double-clicking it, and a black terminal sitting
+// behind the app is noise they did not ask for. Debug builds keep theirs, so
+// development is unaffected.
+//
+// The catch is that a GUI-subsystem program has nowhere to print, so anything
+// that would have gone to the terminal - including the reason it failed to
+// start - is also written to a log file. See `log_path`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use clap::Parser;
 use tracing::info;
 
@@ -36,8 +47,47 @@ struct Args {
     tab: bool,
 }
 
+/// Where a fatal error is recorded when there is no console to print it to.
+///
+/// Beside the settings, because that is already the place this app keeps
+/// things, and because somewhere under the user's own profile needs no
+/// special permission.
+fn log_path() -> Option<std::path::PathBuf> {
+    sync_server::settings::settings_path().map(|p| p.with_file_name("last-error.log"))
+}
+
+/// Record why the app could not start, for the case where nobody saw it.
+fn record_failure(err: &anyhow::Error) {
+    let Some(path) = log_path() else { return };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+
+    let _ = std::fs::write(
+        &path,
+        format!(
+            "Watch Party {} could not start:\n\n{err:#}\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    );
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() {
+    if let Err(err) = run().await {
+        // Printed here rather than returned, because returning it would make
+        // anyhow print it a second time.
+        eprintln!("Error: {err:#}");
+
+        // On Windows this is the only trace a release build leaves, since
+        // there is no console attached to print to.
+        record_failure(&err);
+
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

@@ -3,6 +3,7 @@
 
 pub mod protocol;
 pub mod room;
+pub mod settings;
 pub mod update;
 
 use std::sync::Arc;
@@ -37,6 +38,7 @@ pub const NEGOTIATION_JS: &str = include_str!("static/negotiation.js");
 pub const SCREEN_JS: &str = include_str!("static/screen.js");
 pub const PAIRING_JS: &str = include_str!("static/pairing.js");
 pub const RENDEZVOUS_JS: &str = include_str!("static/rendezvous.js");
+pub const SETTINGS_JS: &str = include_str!("static/settings.js");
 pub const UPDATE_JS: &str = include_str!("static/update.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
@@ -104,6 +106,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/screen.js", get(screen_js))
         .route("/pairing.js", get(pairing_js))
         .route("/rendezvous.js", get(rendezvous_js))
+        .route("/settings.js", get(settings_js))
         .route("/update.js", get(update_js))
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
@@ -111,6 +114,10 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/icon-on-light.png", get(icon_on_light_png))
         .route("/healthz", get(healthz))
         .route("/version", get(version))
+        .route(
+            "/settings",
+            get(read_settings).put(write_settings),
+        )
         .route("/update/readiness", get(update_readiness))
         .route("/update/apply", axum::routing::post(update_apply))
         .route("/rooms", get(list_rooms))
@@ -157,6 +164,10 @@ async fn negotiation_js() -> Response {
 
 async fn screen_js() -> Response {
     asset_response(SCREEN_JS, "application/javascript; charset=utf-8")
+}
+
+async fn settings_js() -> Response {
+    asset_response(SETTINGS_JS, "application/javascript; charset=utf-8")
 }
 
 async fn rendezvous_js() -> Response {
@@ -213,6 +224,55 @@ pub fn lan_ip() -> Option<std::net::IpAddr> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("1.1.1.1:80").ok()?;
     socket.local_addr().ok().map(|addr| addr.ip())
+}
+
+/// Read the settings file.
+///
+/// A missing file is not an error; a corrupt one is reported, because
+/// silently starting from nothing would look like losing your settings.
+async fn read_settings() -> Response {
+    let Some(path) = crate::settings::settings_path() else {
+        return Json(crate::settings::Settings::default()).into_response();
+    };
+
+    match crate::settings::load_from(&path) {
+        Ok(settings) => Json(settings).into_response(),
+        Err(message) => {
+            warn!(error = %message, "could not read settings");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": message })),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// Update the settings file, keeping anything the request leaves out.
+async fn write_settings(Json(update): Json<crate::settings::Settings>) -> Response {
+    let Some(path) = crate::settings::settings_path() else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": "no config directory on this system" })),
+        )
+            .into_response();
+    };
+
+    // Read first so a partial update does not wipe the rest.
+    let existing = crate::settings::load_from(&path).unwrap_or_default();
+    let merged = existing.merge(update);
+
+    match crate::settings::save_to(&path, &merged) {
+        Ok(()) => Json(merged).into_response(),
+        Err(message) => {
+            warn!(error = %message, "could not save settings");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": message })),
+            )
+                .into_response()
+        }
+    }
 }
 
 /// Whether this build can replace itself, and why not if it cannot.

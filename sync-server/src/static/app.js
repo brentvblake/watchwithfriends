@@ -33,6 +33,7 @@ import {
   watchConnection,
 } from '/peer.js';
 import { checkForUpdate } from '/update.js';
+import { loadSettings, saveSettings, settings } from '/settings.js';
 import { joinViaRelay, validRoomId as validRelayRoom } from '/rendezvous.js';
 import {
   GUEST,
@@ -620,12 +621,16 @@ function connect() {
  * reconnect button that has never worked.
  */
 function rememberThisSession(role) {
+  const friend = otherPersonName() ?? remembered?.friend ?? 'last time';
+
   savePairing({
-    friend: otherPersonName() ?? remembered?.friend ?? 'last time',
+    friend,
     room: roomId,
     role,
     quality: $('share-quality')?.value ?? null,
   });
+
+  saveSettings({ friend });
 
   renderPairing();
 }
@@ -811,6 +816,8 @@ async function openRelayRoom() {
   // Only worth storing an address that is not the built-in one.
   if (relay !== buildInfo?.relay) localStorage.setItem(RELAY_KEY, relay);
   localStorage.setItem(RELAY_ROOM_KEY, room);
+
+  saveSettings({ room, relay: relay === buildInfo?.relay ? undefined : relay });
 
   relaySession?.close();
 
@@ -1361,6 +1368,7 @@ function wireShareUi() {
       if (shareSenders.length === 0) return;
 
       savePairing({ quality: quality.value });
+      saveSettings({ quality: quality.value });
 
       const preset = (await Promise.all(
         shareSenders.map((sender) => applyQuality(sender, quality.value)),
@@ -1531,11 +1539,38 @@ function displayName() {
   return value || 'Guest';
 }
 
-$('my-name').value = localStorage.getItem(NAME_KEY) || '';
 $('my-name').addEventListener('change', () => {
-  localStorage.setItem(NAME_KEY, $('my-name').value.trim());
+  const name = $('my-name').value.trim();
+
+  localStorage.setItem(NAME_KEY, name);
+  saveSettings({ name });
   send({ type: 'join', name: displayName() });
 });
+
+/**
+ * Fill the page in from the settings file.
+ *
+ * `localStorage` is still read as a fallback, so nothing is lost for anyone
+ * upgrading from a version that only knew about it, or whose settings file
+ * cannot be read.
+ */
+async function applySavedSettings() {
+  const saved = await loadSettings();
+
+  const name = $('my-name');
+  if (name) name.value = saved.name ?? localStorage.getItem(NAME_KEY) ?? '';
+
+  const room = $('relay-room');
+  if (room && saved.room) room.value = saved.room;
+
+  const relay = $('relay-url');
+  if (relay && saved.relay) relay.value = saved.relay;
+
+  const quality = $('share-quality');
+  if (quality && saved.quality && [...quality.options].some((o) => o.value === saved.quality)) {
+    quality.value = saved.quality;
+  }
+}
 
 $('load-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -1625,6 +1660,7 @@ announceUpdates();
 wireUpdateCheck();
 wireLocalLink();
 wireRelayUi();
+applySavedSettings();
 renderPairing();
 restoreQuality();
 connect();

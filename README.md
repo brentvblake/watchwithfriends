@@ -31,19 +31,26 @@ The server holds the single source of truth:
 Every state change is tagged with the peer that caused it, so a client never
 fights its own command.
 
-## For your friends: just download it
+## For your friends: one line
 
-Nobody needs Rust, cargo or a terminal.
+**Windows** - paste into PowerShell:
 
-1. Download the file for your computer from the
-   [latest release](../../releases/latest):
-   - **Windows** - `watch-party-windows.exe`
-   - **Linux** - `watch-party-linux`, then `chmod +x watch-party-linux`
-2. Open it. Your browser appears by itself.
-3. One of you clicks **Host a room** and sends the code over Discord; the other
-   clicks **Join a friend** and pastes it in, then sends the reply code back.
+    irm https://raw.githubusercontent.com/brentvblake/watchwithfriends/master/install/install.ps1 | iex
 
-Leave the small black window open while you watch - closing it stops the app.
+**Linux** - paste into a terminal:
+
+    curl -fsSL https://raw.githubusercontent.com/brentvblake/watchwithfriends/master/install/install.sh | bash
+
+Either one downloads the latest release, checks it against the SHA-256
+published with it, installs it under your own user folder, and adds it to the
+Start Menu or applications menu. No administrator rights and nothing outside
+your home directory. It updates itself from then on.
+
+Or just download the file from the [latest release](../../releases/latest) and
+open it - `watch-party-windows.exe` or `watch-party-linux`.
+
+Then: open the app, type the same room name as your friend, press **Open
+room**.
 
 **Updates.** The app checks GitHub for a newer release when it starts and shows
 a bar at the top when there is one, with an **Update now** button that
@@ -62,6 +69,17 @@ sends nothing about you. Offline, it simply says nothing.
 On Windows, SmartScreen may say it does not recognise the program. That is
 because it is not signed by a company, not because anything is wrong with it;
 choose "More info" then "Run anyway".
+
+### Where your settings live
+
+Your name, room and quality are kept in a file, so clearing your browser does
+not lose them:
+
+- **Windows** - `%APPDATA%\watch-party\settings.json`
+- **Linux** - `~/.config/watch-party/settings.json`
+
+If the app ever fails to start on Windows there is no console to print to, so
+the reason is written to `last-error.log` beside that file.
 
 Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml)
 when a tag is pushed:

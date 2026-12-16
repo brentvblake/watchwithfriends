@@ -24,6 +24,7 @@ const modules = [
   'pairing.js',
   'peer.js',
   'rendezvous.js',
+  'settings.js',
   'room-state.js',
   'screen.js',
   'sync-math.js',

@@ -134,12 +134,11 @@ ourselves:
 
 ### The two remaining constraints
 
-- **Linux cannot capture system audio** through `getDisplayMedia`. Chrome
-  supports tab audio everywhere and system audio on Windows, but on Fedora a
-  desktop window captures as video plus silence. Either run **Stremio Web in a
-  tab** and capture "This Tab" (audio included, simplest), or grab a
-  **PipeWire monitor** via `getUserMedia` as a second track and keep the
-  desktop app. This decision changes the capture code, so make it first.
+- **Linux cannot capture system audio** through `getDisplayMedia`. **Decided:
+  share a browser tab.** Tab audio works on both platforms, so there is one
+  code path rather than two, and `audioAdvice()` explains the fix when a
+  capture arrives silent. For Stremio that means Stremio Web in a tab. The
+  PipeWire-monitor route would keep the desktop app but is Linux-only.
 - **Upload bandwidth is the ceiling.** 1080p60 needs 8-12 Mbps sustained. No
   encoder setting fixes a slow uplink.
 
@@ -185,7 +184,9 @@ What the current tests do *not* cover, worst first:
       longest-present peer if the host leaves, so the room outlives them
 - [x] Empty rooms are discarded instead of accumulating for the life of the
       process
-- [ ] Binary serves the UI on `127.0.0.1` and opens the default browser
+- [x] The binary opens the default browser on startup, on `localhost` rather
+      than the LAN address, because only a secure origin may capture a screen
+- [x] Prebuilt downloads per platform, so friends need no Rust and no terminal
 - [x] Extract the drift maths into `static/sync-math.js` as pure functions,
       with 29 tests. This is the specification the ported version has to match
 
@@ -206,15 +207,23 @@ What the current tests do *not* cover, worst first:
       that cannot be tested here. Nothing below this line is proven until it is
 
 ### 4. Screen sharing
-- [ ] Decide the Linux audio approach (Stremio Web tab vs PipeWire monitor)
-- [ ] Capture and send to the guest over the existing peer connection
-- [ ] Expose the encoder settings above
-- [ ] Mode switch in the UI, with chat shared across both modes
+- [x] Linux audio: **share a browser tab**. Tab audio is captured on Windows
+      and Linux alike, so one code path serves both; a window or a whole screen
+      gives silence on Linux. The UI says so when a capture arrives silent.
+- [x] Capture and send over the existing peer connection (`static/screen.js`)
+- [x] Renegotiation over the data channel (`static/negotiation.js`), so
+      starting a share needs no further code swapping
+- [x] Encoder settings exposed, with a quality picker that takes effect
+      mid-share without renegotiating
+- [x] Outbound stats shown, so "it looks bad" has an explanation
+- [ ] **Try it on a real pair of machines.** Untested against a real encoder, a
+      real uplink and a real Stremio window
 
 ### 5. Polish
-- [ ] Show connection quality, so "it looks bad" has an explanation
 - [ ] Remember display name between sessions
 - [ ] Graceful behaviour when the host's upload cannot keep up
+- [ ] Guest-to-host sharing, if it is ever wanted (the glare guard is already
+      in place for it)
 
 ## Platform
 

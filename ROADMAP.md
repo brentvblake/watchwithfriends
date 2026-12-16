@@ -253,6 +253,25 @@ What the current tests do *not* cover, worst first:
       what gets downloaded.
 - [ ] Verify a self-update on Windows. The rename-while-running behaviour is
       the part that differs most between the two platforms
+- [x] One-line installers (`install/`) that verify the published SHA-256
+      before installing anything. The Linux one was run end to end; the
+      PowerShell one could not be parse-checked here, as this machine has no
+      pwsh.
+- [x] A settings file (`src/settings.rs`) rather than `localStorage`, so
+      clearing browser data does not lose your name. Writes merge server-side
+      and are debounced.
+- [x] No console window on Windows in release builds, with fatal errors
+      written to `last-error.log` since a GUI-subsystem program has nowhere
+      to print.
+- [x] Keyboard shortcuts (`static/shortcuts.js`), with the keymap as a pure
+      function so "not while typing" is tested rather than hoped for.
+- [x] Reconnecting: the relay socket retries with a doubling delay and
+      jitter, and a peer that returns under a new id is reintroduced instead
+      of ignored. Anyone already watching is unaffected, since media never
+      went through the relay.
+- [ ] **Unguessable room names by default.** The room name is currently the
+      only thing keeping a stranger out of your session, and a name like
+      `friday-night` is guessable. This is a gap rather than a nicety.
 - [x] Opens as an app window rather than a browser tab: `--app=` on a
       Chromium browser gives no tab strip, no address bar and its own taskbar
       entry. `--tab` forces the old behaviour, and a machine with only Firefox

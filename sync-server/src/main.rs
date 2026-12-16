@@ -8,8 +8,8 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Path, State,
     },
-    http::{header, StatusCode},
-    response::{Html, IntoResponse, Response},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Json, Response},
     routing::get,
     Router,
 };
@@ -97,30 +97,28 @@ async fn index() -> Html<&'static str> {
     Html(INDEX_HTML)
 }
 
-async fn app_js() -> impl IntoResponse {
-    (
-        (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
-        APP_JS,
-    )
+async fn app_js() -> Response {
+    asset_response(APP_JS, "application/javascript; charset=utf-8")
 }
 
-async fn style_css() -> impl IntoResponse {
-    (
-        (header::CONTENT_TYPE, "text/css; charset=utf-8"),
-        STYLE_CSS,
-    )
+async fn style_css() -> Response {
+    asset_response(STYLE_CSS, "text/css; charset=utf-8")
+}
+
+/// Serve a compiled-in asset with an explicit content type.
+fn asset_response(body: &'static str, content_type: &'static str) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+
+    (headers, body).into_response()
 }
 
 async fn healthz() -> &'static str {
     "ok"
 }
 
-async fn list_rooms(State(state): State<AppState>) -> impl IntoResponse {
-    let rooms = state.rooms.list();
-    (
-        [(header::CONTENT_TYPE, "application/json")],
-        serde_json::json!({ "rooms": rooms }),
-    )
+async fn list_rooms(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "rooms": state.rooms.list() }))
 }
 
 async fn ws_handler(

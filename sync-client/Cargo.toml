@@ -1,0 +1,12 @@
+[package]
+name = "sync-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native window wrapper for the Watch Party web app"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+tao = "0.30"
+wry = "0.37"

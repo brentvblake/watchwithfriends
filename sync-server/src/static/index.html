@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Watch Party</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand"><span class="logo">&#9654;</span><span>Watch Party</span></div>
+
+        <div class="room">
+          <span class="muted">room</span>
+          <code id="room-id"></code>
+          <button id="copy-link" class="btn tiny" type="button">Copy invite link</button>
+        </div>
+
+        <input
+          id="my-name"
+          class="name"
+          type="text"
+          maxlength="24"
+          placeholder="your name"
+          aria-label="Your display name"
+        />
+
+        <div class="spacer"></div>
+        <span id="conn" class="conn">connecting&hellip;</span>
+      </header>
+
+      <main id="main">
+        <section id="stage">
+          <div id="player-wrap"><div id="player"></div></div>
+
+          <div id="now-playing"><span id="np-title">Nothing loaded yet</span></div>
+
+          <form id="load-form" autocomplete="off">
+            <input
+              id="url-input"
+              type="text"
+              placeholder="Paste a YouTube link or video id&hellip;"
+              aria-label="YouTube link or video id"
+            />
+            <button class="btn" type="submit">Load for everyone</button>
+          </form>
+
+          <div id="progress" title="Click to seek">
+            <div id="progress-buffered"></div>
+            <div id="progress-played"></div>
+          </div>
+
+          <div id="times">
+            <span id="time-now">0:00</span>
+            <span class="muted">/</span>
+            <span id="time-total">0:00</span>
+          </div>
+
+          <div id="controls">
+            <button id="btn-play" class="btn primary" type="button" disabled>&#9654; Play</button>
+            <button id="btn-back" class="btn" type="button" disabled>&minus;10s</button>
+            <button id="btn-fwd" class="btn" type="button" disabled>+10s</button>
+            <button id="btn-resync" class="btn" type="button" disabled>Resync</button>
+
+            <label class="field">
+              <span>Speed</span>
+              <select id="rate" disabled>
+                <option value="0.5">0.5&times;</option>
+                <option value="0.75">0.75&times;</option>
+                <option value="1" selected>1&times;</option>
+                <option value="1.25">1.25&times;</option>
+                <option value="1.5">1.5&times;</option>
+                <option value="2">2&times;</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Volume (you only)</span>
+              <input id="volume" type="range" min="0" max="100" value="100" />
+            </label>
+
+            <span id="clock" class="muted"></span>
+          </div>
+        </section>
+
+        <aside id="sidebar">
+          <div class="panel">
+            <h2>Watching <span id="count" class="badge">0</span></h2>
+            <ul id="members"></ul>
+          </div>
+
+          <div class="panel grow">
+            <h2>Chat</h2>
+            <div id="chat-log" class="chat-log"></div>
+            <form id="chat-form" autocomplete="off">
+              <input
+                id="chat-input"
+                type="text"
+                maxlength="500"
+                placeholder="Say something&hellip;"
+                aria-label="Chat message"
+              />
+              <button class="btn" type="submit">Send</button>
+            </form>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -260,6 +260,20 @@ try {
     'screen sharing is disabled until a peer connects',
   );
 
+  const qualities = await evaluate(
+    host.sessionId,
+    `[...document.getElementById('share-quality').options].map((o) => o.textContent)`,
+  );
+  check(
+    qualities.some((q) => q.includes('1440p60')) && qualities.some((q) => q.includes('4K60')),
+    `the quality picker offers everything up to 4K (${qualities.length} options)`,
+    qualities.join(' | '),
+  );
+  check(
+    qualities.every((q) => /Mbps up/.test(q)),
+    'each quality says what it needs upstream',
+  );
+
   // The update check talks to the real GitHub API, so this exercises the whole
   // path: the /version endpoint, the network call, and the comparison. Either
   // outcome is correct - what matters is that it does not throw and does not

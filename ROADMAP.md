@@ -139,8 +139,12 @@ ourselves:
   code path rather than two, and `audioAdvice()` explains the fix when a
   capture arrives silent. For Stremio that means Stremio Web in a tab. The
   PipeWire-monitor route would keep the desktop app but is Linux-only.
-- **Upload bandwidth is the ceiling.** 1080p60 needs 8-12 Mbps sustained. No
-  encoder setting fixes a slow uplink.
+- **Upload bandwidth is the ceiling**, and it is the real limit rather than
+  anything in WebRTC: 1080p60 wants 8-12 Mbps sustained, 1440p60 about 22, 4K60
+  about 45. The picker states each figure. No encoder setting fixes a slow
+  uplink, though WebRTC degrades rather than breaking when it cannot keep up.
+- **The source caps the resolution.** Capture constraints are upper bounds, so
+  sharing a 1080p monitor at the 1440p setting gives 1080p.
 
 DRM is a related limit: Widevine content (Netflix, Disney+) captures as black
 frames. Stremio's usual non-DRM sources are fine. Not fixable.
@@ -219,7 +223,11 @@ What the current tests do *not* cover, worst first:
 - [x] Renegotiation over the data channel (`static/negotiation.js`), so
       starting a share needs no further code swapping
 - [x] Encoder settings exposed, with a quality picker that takes effect
-      mid-share without renegotiating
+      mid-share without renegotiating. 720p30 up to **4K60**, via 1440p30 and
+      1440p60; each option states the uplink it needs, since that is what
+      decides whether it is realistic. 1080p was never a technical ceiling.
+- [x] A capture smaller than the setting asked for is explained, rather than
+      leaving the picker looking broken when a 1080p monitor is shared at 1440p
 - [x] Outbound stats shown, so "it looks bad" has an explanation
 - [ ] **Try it on a real pair of machines.** Untested against a real encoder, a
       real uplink and a real Stremio window

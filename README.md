@@ -192,7 +192,10 @@ Useful endpoints:
   role only decides who streams, not who is in charge. Anyone can pause.
 - **No TURN relay.** If two networks cannot be hole-punched, the connection
   fails rather than falling back; the host can forward a port to work around it.
-- **Screen sharing is not built yet.** See [ROADMAP.md](ROADMAP.md).
+- **Screen sharing** goes up to 4K60, through 1440p60 and 1080p60. What you
+  actually get is capped by your upload speed and by the size of the window you
+  share; the picker states the uplink each setting needs, and the app says so
+  when a capture comes back smaller than you asked for.
 - **Embedding.** Some videos block embedding; the client shows a clear message
   when that happens.
 - **Clock sync accuracy** is roughly half your round-trip time, typically

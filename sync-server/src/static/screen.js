@@ -23,12 +23,58 @@
  * browser.
  * ========================================================================= */
 
-/** Quality presets. Bitrates are bits per second. */
+/**
+ * Quality presets. Bitrates are bits per second.
+ *
+ * Nothing here is a limit of WebRTC - it carries 1440p and 4K perfectly well.
+ * These are the points worth offering, with bitrates roughly matching what a
+ * streaming service would use for the same picture. Two things actually cap
+ * what you get, and neither is in this file:
+ *
+ *   - **The source.** Constraints are upper bounds, so sharing a 1080p monitor
+ *     at the 1440p preset gives you 1080p. `describeShortfall` says so rather
+ *     than leaving you wondering why it looks the same.
+ *   - **Upload bandwidth.** WebRTC measures the link and sends less than the
+ *     ceiling when it has to, so a high preset on a slow uplink degrades
+ *     rather than breaking. The bitrate below is a ceiling, not a demand.
+ */
 export const QUALITY = {
+  ultra: {
+    label: '4K60',
+    width: 3840,
+    height: 2160,
+    framerate: 60,
+    maxBitrate: 45_000_000,
+    // Needs a 4K source, a fast encoder and roughly 45 Mbps up. Offered
+    // because the hardware exists, not because most links will manage it.
+    demanding: true,
+  },
+  sharp: {
+    label: '1440p60',
+    width: 2560,
+    height: 1440,
+    framerate: 60,
+    maxBitrate: 22_000_000,
+    demanding: true,
+  },
+  sharp30: {
+    label: '1440p30',
+    width: 2560,
+    height: 1440,
+    framerate: 30,
+    maxBitrate: 14_000_000,
+  },
   high: { label: '1080p60', width: 1920, height: 1080, framerate: 60, maxBitrate: 12_000_000 },
   medium: { label: '1080p30', width: 1920, height: 1080, framerate: 30, maxBitrate: 6_000_000 },
   low: { label: '720p30', width: 1280, height: 720, framerate: 30, maxBitrate: 2_500_000 },
 };
+
+/** Roughly what a preset needs upstream, in megabits per second. */
+export function requiredUplinkMbps(quality) {
+  const preset = QUALITY[quality] ?? QUALITY[DEFAULT_QUALITY];
+  // A little headroom: running an uplink at exactly its capacity stalls.
+  return Math.ceil((preset.maxBitrate / 1_000_000) * 1.2);
+}
 
 export const DEFAULT_QUALITY = 'medium';
 
@@ -98,6 +144,36 @@ export async function captureScreen(options = {}) {
   }
 
   return stream;
+}
+
+/**
+ * Say so when the capture came back smaller than was asked for.
+ *
+ * Constraints are upper bounds: asking for 1440p from a 1080p monitor, or from
+ * a window that is not that big, gives what is there. Without this the picker
+ * looks broken - you choose a higher setting and nothing changes.
+ *
+ * @param {MediaStream} stream
+ * @param {string} quality a key of QUALITY
+ * @returns {string|null} null when the capture matched the request
+ */
+export function describeShortfall(stream, quality = DEFAULT_QUALITY) {
+  const preset = QUALITY[quality] ?? QUALITY[DEFAULT_QUALITY];
+  const [track] = stream.getVideoTracks();
+  if (!track?.getSettings) return null;
+
+  const { width, height } = track.getSettings();
+  if (!width || !height) return null;
+
+  // Compared on height alone: a shared window is rarely 16:9, so its width
+  // says little about the detail actually being sent.
+  if (height >= preset.height) return null;
+
+  return (
+    `Sharing at ${width}x${height}, not ${preset.label} - that is all the ` +
+    `window or screen you picked has. Choosing a higher setting will not ` +
+    `change it; share a larger source instead.`
+  );
 }
 
 /** True when the captured stream carries audio the guest will actually hear. */

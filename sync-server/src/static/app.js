@@ -40,7 +40,9 @@ import {
   audioAdvice,
   canCapture,
   captureScreen,
+  describeShortfall,
   readOutboundStats,
+  requiredUplinkMbps,
   stopCapture,
 } from '/screen.js';
 import {
@@ -847,10 +849,15 @@ async function startSharing() {
     // Adding the track fires negotiationneeded, which the negotiator answers
     // over the data channel - no codes to swap.
     const preset = await applyQuality(shareSender, quality);
-    setShareStatus(`Sharing at up to ${preset.label}.`);
 
-    const advice = audioAdvice(shareStream);
-    if (advice) setShareStatus(`Sharing at up to ${preset.label}. ${advice}`);
+    // Both of these are the difference between "this looks wrong" and knowing
+    // why, so they are shown together rather than one overwriting the other.
+    const notes = [
+      describeShortfall(shareStream, quality),
+      audioAdvice(shareStream),
+    ].filter(Boolean);
+
+    setShareStatus([`Sharing at up to ${preset.label}.`, ...notes].join(' '));
 
     // Stop tidily when the person uses the browser's own "stop sharing".
     track.addEventListener('ended', () => stopSharing());
@@ -945,7 +952,9 @@ function wireShareUi() {
     for (const [key, preset] of Object.entries(QUALITY)) {
       const option = document.createElement('option');
       option.value = key;
-      option.textContent = preset.label;
+      // The uplink figure is the one that decides whether a setting is
+      // realistic, so it belongs in the choice rather than in a footnote.
+      option.textContent = `${preset.label} - needs ~${requiredUplinkMbps(key)} Mbps up`;
       option.selected = key === DEFAULT_QUALITY;
       quality.appendChild(option);
     }
@@ -953,8 +962,13 @@ function wireShareUi() {
     // Changing quality mid-share takes effect without renegotiating.
     quality.addEventListener('change', async () => {
       if (!shareSender) return;
+
       const preset = await applyQuality(shareSender, quality.value);
-      setShareStatus(`Sharing at up to ${preset.label}.`);
+      const shortfall = shareStream ? describeShortfall(shareStream, quality.value) : null;
+
+      setShareStatus(
+        [`Sharing at up to ${preset.label}.`, shortfall].filter(Boolean).join(' '),
+      );
     });
   }
 }

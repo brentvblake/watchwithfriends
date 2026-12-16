@@ -19,8 +19,10 @@ import {
   audioAdvice,
   canCapture,
   captureScreen,
+  describeShortfall,
   hasAudio,
   readOutboundStats,
+  requiredUplinkMbps,
   stopCapture,
 } from './screen.js';
 
@@ -33,8 +35,26 @@ import {
 
 /* --------------------------------------------------------------- fakes */
 
-function fakeTrack(kind = 'video') {
-  return { kind, contentHint: '', stopped: false, stop() { this.stopped = true; } };
+function fakeTrack(kind = 'video', settings = null) {
+  return {
+    kind,
+    contentHint: '',
+    stopped: false,
+    stop() {
+      this.stopped = true;
+    },
+    getSettings: () => settings ?? {},
+  };
+}
+
+/** A stream whose video track reports a real captured size. */
+function sizedStream(width, height) {
+  const track = fakeTrack('video', { width, height });
+  return {
+    getTracks: () => [track],
+    getVideoTracks: () => [track],
+    getAudioTracks: () => [],
+  };
 }
 
 function fakeStream({ video = 1, audio = 0 } = {}) {
@@ -177,6 +197,100 @@ test('a real capture failure is reported with its cause', async () => {
     () => captureScreen({ mediaDevices: fakeMediaDevices({ reject: broken }) }),
     { name: 'CaptureError', message: /no capture device/ },
   );
+});
+
+
+/* ----------------------------------------------- resolutions above 1080p */
+
+test('1440p and 4K are offered, because WebRTC can carry them', () => {
+  // 1080p was never a technical ceiling, only where the presets stopped.
+  assert.equal(QUALITY.sharp.label, '1440p60');
+  assert.equal(QUALITY.sharp.height, 1440);
+  assert.equal(QUALITY.sharp30.height, 1440);
+  assert.equal(QUALITY.ultra.height, 2160);
+});
+
+test('bitrate rises with resolution and framerate', () => {
+  assert.ok(QUALITY.ultra.maxBitrate > QUALITY.sharp.maxBitrate);
+  assert.ok(QUALITY.sharp.maxBitrate > QUALITY.sharp30.maxBitrate);
+  assert.ok(QUALITY.sharp30.maxBitrate > QUALITY.high.maxBitrate);
+  assert.ok(QUALITY.high.maxBitrate > QUALITY.medium.maxBitrate);
+  assert.ok(QUALITY.medium.maxBitrate > QUALITY.low.maxBitrate);
+});
+
+test('a higher preset is actually applied to the encoder', () => {
+  // The point of adding them: the ceiling has to reach the sender.
+  const sender = fakeSender({ encodings: [{}] });
+  return applyQuality(sender, 'sharp').then(() => {
+    assert.equal(sender.applied.encodings[0].maxBitrate, QUALITY.sharp.maxBitrate);
+    assert.equal(sender.applied.encodings[0].maxFramerate, 60);
+  });
+});
+
+test('1440p is requested as a bound, not an exact size', () => {
+  const devices = fakeMediaDevices();
+  return captureScreen({ mediaDevices: devices, quality: 'sharp' }).then(() => {
+    assert.deepEqual(devices.calls[0].video.width, { max: 2560 });
+    assert.deepEqual(devices.calls[0].video.height, { max: 1440 });
+  });
+});
+
+test('the demanding presets are flagged as such', () => {
+  assert.equal(QUALITY.ultra.demanding, true);
+  assert.equal(QUALITY.sharp.demanding, true);
+  assert.equal(QUALITY.medium.demanding, undefined);
+});
+
+test('each preset states what it needs upstream', () => {
+  // Upload is what actually decides whether a setting is realistic, so the
+  // figure has to be available to put in the picker.
+  assert.ok(requiredUplinkMbps('sharp') > requiredUplinkMbps('high'));
+  assert.ok(requiredUplinkMbps('ultra') > requiredUplinkMbps('sharp'));
+
+  // With headroom, since running a link at exactly its capacity stalls.
+  assert.ok(
+    requiredUplinkMbps('medium') > QUALITY.medium.maxBitrate / 1_000_000,
+    'the estimate should allow some headroom',
+  );
+});
+
+test('an unknown preset falls back rather than returning nonsense', () => {
+  assert.equal(requiredUplinkMbps('ludicrous'), requiredUplinkMbps(DEFAULT_QUALITY));
+});
+
+/* ----------------------------------------------------------- shortfall */
+
+test('asking for more than the screen has is explained', () => {
+  // Otherwise the picker looks broken: you choose 1440p, nothing changes, and
+  // there is nothing to tell you the monitor is 1080p.
+  const note = describeShortfall(sizedStream(1920, 1080), 'sharp');
+
+  assert.match(note, /1920x1080/);
+  assert.match(note, /1440p60/);
+  assert.match(note, /will not change it/);
+});
+
+test('a capture that matched the request says nothing', () => {
+  assert.equal(describeShortfall(sizedStream(2560, 1440), 'sharp'), null);
+  assert.equal(describeShortfall(sizedStream(1920, 1080), 'medium'), null);
+});
+
+test('a capture larger than the request is not a shortfall', () => {
+  assert.equal(describeShortfall(sizedStream(3840, 2160), 'medium'), null);
+});
+
+test('a narrow window is judged on height, not width', () => {
+  // A shared window is rarely 16:9, and its width says little about the
+  // detail being sent.
+  assert.equal(describeShortfall(sizedStream(1100, 1440), 'sharp'), null);
+});
+
+test('a track that reports no size is not guessed at', () => {
+  const stream = sizedStream(undefined, undefined);
+  assert.equal(describeShortfall(stream, 'sharp'), null);
+
+  const bare = { getVideoTracks: () => [{ kind: 'video' }], getTracks: () => [] };
+  assert.equal(describeShortfall(bare, 'sharp'), null);
 });
 
 /* --------------------------------------------------------------- audio */

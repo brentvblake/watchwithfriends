@@ -6,7 +6,7 @@
 // and how renegotiation travels over the data channel - but not whether a real
 // encoder keeps up, which needs a real machine.
 //
-// Run with:  node --test sync-server/src/static/
+// Run with:  node --test "sync-server/src/static/*.test.mjs"
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

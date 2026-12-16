@@ -6,7 +6,7 @@
 // like, how failures are reported - but NOT ICE or NAT traversal, which only
 // two real machines on different networks can test.
 //
-// Run with:  node --test sync-server/src/static/
+// Run with:  node --test "sync-server/src/static/*.test.mjs"
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

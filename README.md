@@ -105,11 +105,16 @@ machine, the host role and the exact JSON the browser client expects, plus 32
 end-to-end tests that start the real server on an ephemeral port and drive it
 over real WebSockets.
 
-**JavaScript** (`node --test sync-server/src/static/`) - 116 tests over the pure
-logic: the clock-offset and drift projection (`static/sync-math.js`), the room
-state machine (`static/room-state.js`), and the transports, connection codes and
-handshake (`static/transport.js`, `handshake.js`, `peer.js`), the last against a
-fake `RTCPeerConnection`. No browser needed.
+**JavaScript** (`node --test "sync-server/src/static/*.test.mjs"`) - 147 tests
+over the pure logic: the clock-offset and drift projection
+(`static/sync-math.js`), the room state machine (`static/room-state.js`), the
+transports, connection codes and handshake (`static/transport.js`,
+`handshake.js`, `peer.js`), and screen capture and renegotiation
+(`static/screen.js`, `negotiation.js`) - the browser APIs against fakes. No
+browser needed.
+
+The glob is quoted so Node expands it rather than the shell: `node --test`
+given a bare directory does not discover tests on every Node version.
 
 **Browser path** - checks the seams the others cannot reach: that the JSON
 `static/app.js` builds is the JSON the server accepts, that the whole ES module

@@ -50,11 +50,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # Pinned rather than relying on whatever the runner happens to ship:
-      # `node --test` over a directory needs a recent enough Node.
+      # Pinned rather than relying on whatever the runner happens to ship.
+      # The test files are passed as a quoted glob, which Node expands itself,
+      # because `node --test <directory>` does not discover tests on every
+      # version - on Node 22 it tries to load the directory as a module.
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Test
         run: cargo test -p sync-server
@@ -63,7 +65,7 @@ jobs:
         run: node scripts/check-syntax.mjs
 
       - name: Test the sync maths and room state
-        run: node --test sync-server/src/static/
+        run: node --test "sync-server/src/static/*.test.mjs"
 
       - name: Build
         run: cargo build -p sync-server --release --target ${{ matrix.target }}

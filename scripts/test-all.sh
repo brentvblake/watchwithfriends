@@ -11,7 +11,7 @@ echo "--- rust ---"
 cargo test -p sync-server
 
 echo "--- sync maths and room state (node) ---"
-node --test sync-server/src/static/
+node --test "sync-server/src/static/*.test.mjs"
 
 echo
 echo "These two need a running server:"

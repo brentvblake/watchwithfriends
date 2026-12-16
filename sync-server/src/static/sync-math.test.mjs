@@ -1,7 +1,7 @@
 //
 // Tests for the sync maths.
 //
-// Run with:  node --test sync-server/src/static/
+// Run with:  node --test "sync-server/src/static/*.test.mjs"
 //
 // Uses Node's built-in test runner, so there is nothing to install and these
 // run the same on Linux and Windows.

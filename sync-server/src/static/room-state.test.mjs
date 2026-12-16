@@ -6,7 +6,7 @@
 // counterpart it is marked; where a Rust test does not apply (locking,
 // Arc identity) it is noted at the bottom.
 //
-// Run with:  node --test sync-server/src/static/
+// Run with:  node --test "sync-server/src/static/*.test.mjs"
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

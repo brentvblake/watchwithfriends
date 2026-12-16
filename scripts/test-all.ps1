@@ -9,7 +9,7 @@ Write-Host '--- rust ---'
 cargo test -p sync-server
 
 Write-Host '--- sync maths and room state (node) ---'
-node --test sync-server/src/static/
+node --test 'sync-server/src/static/*.test.mjs'
 
 Write-Host ''
 Write-Host 'These two need a running server:'

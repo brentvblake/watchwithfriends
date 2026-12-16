@@ -267,6 +267,16 @@ and with no TURN relay there is nothing to fall back to.
 **Check both people are on the same version**, shown under "Check for
 updates". Older builds have no relay in them at all.
 
+### "Could not replace the program: Access is denied"
+
+An update was installed and the app was never restarted, so the previous
+version is still running and holds its own file open. **Close the app
+completely - the window and the small console window - then open it again.**
+The leftover file is cleared on startup and the update will work.
+
+The app now refuses a second update before a restart rather than failing this
+way, so this should only affect copies older than v0.1.17.
+
 ## Keyboard
 
 | Key | Does |

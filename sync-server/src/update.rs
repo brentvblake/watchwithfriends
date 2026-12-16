@@ -140,6 +140,12 @@ pub fn swap_paths(current: &Path) -> (PathBuf, PathBuf) {
 
 /// Can this build replace itself?
 pub fn readiness(current: &Path) -> Readiness {
+    if update_pending_restart() {
+        return Readiness::Refused {
+            reason: "An update is installed and waiting. Restart the app to finish.".into(),
+        };
+    }
+
     if asset_name().is_none() {
         return Readiness::Refused {
             reason: "There is no published build for this operating system.".into(),
@@ -185,23 +191,75 @@ fn is_writable(dir: &Path) -> bool {
     }
 }
 
+/// Set once an update has been installed, so a second one is refused until
+/// the program restarts.
+pub static UPDATE_PENDING_RESTART: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether an update is installed and waiting for a restart.
+pub fn update_pending_restart() -> bool {
+    UPDATE_PENDING_RESTART.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// How many times to retry a move that fails, and how long to pause between.
+///
+/// Virus scanners open a freshly written executable to inspect it, which
+/// locks it for a moment. Retrying costs nothing and turns an alarming
+/// failure into a short wait.
+const MOVE_ATTEMPTS: u32 = 5;
+const MOVE_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last = None;
+
+    for attempt in 0..MOVE_ATTEMPTS {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last = Some(err);
+                if attempt + 1 < MOVE_ATTEMPTS {
+                    std::thread::sleep(MOVE_PAUSE);
+                }
+            }
+        }
+    }
+
+    Err(last.unwrap_or_else(|| std::io::Error::other("rename failed")))
+}
+
 /// Put the downloaded binary in place, keeping the old one alongside.
 ///
 /// Returns the path the previous version was moved to, so a caller can mention
 /// it if the new one turns out to be broken.
 pub fn swap_in(current: &Path, staged: &Path, backup: &Path) -> std::io::Result<PathBuf> {
-    // A backup from an earlier update would block the rename on Windows.
-    let _ = std::fs::remove_file(backup);
+    // A leftover backup has to go first, because Windows will not rename onto
+    // a file that is locked. If it *cannot* go, that is nearly always because
+    // it is the previous version and that process is still running - the
+    // program was updated and never restarted. Renaming onto it would fail
+    // with a bare "Access is denied", which explains nothing.
+    if backup.exists() {
+        if let Err(err) = std::fs::remove_file(backup) {
+            return Err(std::io::Error::new(
+                err.kind(),
+                format!(
+                    "a previous update is still waiting for a restart ({}). \
+                     Close the app completely and open it again, then update.",
+                    backup.display()
+                ),
+            ));
+        }
+    }
 
-    std::fs::rename(current, backup)?;
+    rename_with_retry(current, backup)?;
 
     // From here the program has no binary at its own path, so a failure must
     // put the old one back rather than leave nothing behind.
-    if let Err(err) = std::fs::rename(staged, current) {
+    if let Err(err) = rename_with_retry(staged, current) {
         let _ = std::fs::rename(backup, current);
         return Err(err);
     }
 
+    UPDATE_PENDING_RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
     Ok(backup.to_path_buf())
 }
 
@@ -280,6 +338,14 @@ pub struct Applied {
 pub async fn apply_update(current_version: &str) -> Result<Applied, UpdateError> {
     let current = std::env::current_exe()
         .map_err(|e| fail(format!("Could not find this program on disk: {e}")))?;
+
+    if update_pending_restart() {
+        return Err(fail(
+            "An update is already installed and waiting. Close the app \
+             completely and open it again to finish."
+                .to_string(),
+        ));
+    }
 
     match readiness(&current) {
         Readiness::Refused { reason } => return Err(fail(reason)),
@@ -705,5 +771,111 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+}
+
+#[cfg(test)]
+mod swap_safety_tests {
+    use super::*;
+
+    fn scratch() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "watch-party-swap-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_backup_that_cannot_be_removed_is_explained() {
+        // On Windows this is the previous version still running, because the
+        // app was updated and never restarted. Renaming onto it fails with a
+        // bare "Access is denied", which tells nobody anything.
+        let dir = scratch();
+        let current = dir.join("app");
+        std::fs::write(&current, b"v2").unwrap();
+        let (staged, backup) = swap_paths(&current);
+        std::fs::write(&staged, b"v3").unwrap();
+
+        // A directory where a file is expected cannot be removed with
+        // `remove_file`, which stands in for a locked file here.
+        std::fs::create_dir(&backup).unwrap();
+
+        let err = swap_in(&current, &staged, &backup).unwrap_err();
+
+        assert!(
+            err.to_string().contains("waiting for a restart"),
+            "the message should say what to do, got: {err}"
+        );
+        assert!(current.exists(), "the running program must be left alone");
+        assert_eq!(std::fs::read(&current).unwrap(), b"v2");
+    }
+
+    #[test]
+    fn a_successful_swap_marks_a_restart_as_needed() {
+        UPDATE_PENDING_RESTART.store(false, std::sync::atomic::Ordering::SeqCst);
+
+        let dir = scratch();
+        let current = dir.join("app");
+        std::fs::write(&current, b"old").unwrap();
+        let (staged, backup) = swap_paths(&current);
+        std::fs::write(&staged, b"new").unwrap();
+
+        swap_in(&current, &staged, &backup).unwrap();
+
+        assert!(
+            update_pending_restart(),
+            "a second update before restarting would replace a binary that is not running"
+        );
+
+        // Leave it as it was, since this flag is process-wide.
+        UPDATE_PENDING_RESTART.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn an_update_awaiting_restart_refuses_another() {
+        UPDATE_PENDING_RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let readiness = readiness(Path::new("/home/x/Downloads/watch-party-linux"));
+
+        UPDATE_PENDING_RESTART.store(false, std::sync::atomic::Ordering::SeqCst);
+
+        match readiness {
+            Readiness::Refused { reason } => assert!(
+                reason.contains("Restart"),
+                "it should say to restart, got: {reason}"
+            ),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_rename_that_works_first_time_is_not_delayed() {
+        let dir = scratch();
+        let from = dir.join("a");
+        let to = dir.join("b");
+        std::fs::write(&from, b"x").unwrap();
+
+        let started = std::time::Instant::now();
+        rename_with_retry(&from, &to).unwrap();
+
+        assert!(started.elapsed() < MOVE_PAUSE, "a success should not pause");
+        assert!(to.exists());
+    }
+
+    #[test]
+    fn a_rename_that_never_works_gives_up_rather_than_hanging() {
+        let dir = scratch();
+        let missing = dir.join("not-there");
+        let to = dir.join("b");
+
+        let started = std::time::Instant::now();
+        assert!(rename_with_retry(&missing, &to).is_err());
+
+        // It retries, but within a bound a person will wait through.
+        assert!(started.elapsed() < MOVE_PAUSE * (MOVE_ATTEMPTS + 2));
     }
 }

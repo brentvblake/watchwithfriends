@@ -105,7 +105,34 @@ while (queue.length > 0) {
 
 check(graphOk, `the module graph resolves (${visited.size} modules)`);
 
+// An app window's icon comes from the manifest. Without it Chrome draws a
+// letter on a coloured circle, which is what it did.
+const manifestResponse = await fetch(`${base}/manifest.webmanifest`);
+check(manifestResponse.ok, 'the web app manifest is served');
+
+if (manifestResponse.ok) {
+  const manifest = await manifestResponse.json();
+  check(
+    Array.isArray(manifest.icons) && manifest.icons.length > 0,
+    `the manifest declares icons (${manifest.icons?.length ?? 0})`,
+  );
+
+  for (const icon of manifest.icons ?? []) {
+    const res = await fetch(`${base}${icon.src}`);
+    check(
+      res.ok && (res.headers.get('content-type') ?? '').includes('image'),
+      `the manifest's ${icon.sizes} ${icon.purpose} icon is served`,
+      `HTTP ${res.status}`,
+    );
+  }
+}
+
 const indexHtml = await fetch(base).then((r) => r.text());
+check(
+  /<link[^>]+rel="manifest"/.test(indexHtml),
+  'the page links to the manifest',
+);
+
 check(
   /<script[^>]+type="module"[^>]+src="\/app.js"/.test(indexHtml),
   'index.html loads app.js as a module',

@@ -62,6 +62,15 @@ pub const ICON_ON_LIGHT_PNG: &[u8] = include_bytes!("static/icon-on-light.png");
 /// half of them. The same image is embedded in the Windows `.exe`.
 pub const ICON_APP_PNG: &[u8] = include_bytes!("static/icon-app.png");
 
+/// Icons an app window uses, which come from the manifest rather than the
+/// favicon. Without them Chrome draws a letter on a coloured circle instead.
+pub const ICON_192_PNG: &[u8] = include_bytes!("static/icon-192.png");
+pub const ICON_512_PNG: &[u8] = include_bytes!("static/icon-512.png");
+pub const ICON_MASKABLE_PNG: &[u8] = include_bytes!("static/icon-maskable.png");
+
+/// Tells the browser this is an application, not just a page.
+pub const MANIFEST: &str = include_str!("static/manifest.webmanifest");
+
 /// Where this build came from, for the update check. Changing the fork or the
 /// account means changing this.
 pub const REPO: &str = "brentvblake/watchwithfriends";
@@ -130,6 +139,10 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/style.css", get(style_css))
         .route("/icon.png", get(icon_png))
         .route("/icon-on-light.png", get(icon_on_light_png))
+        .route("/icon-192.png", get(icon_192_png))
+        .route("/icon-512.png", get(icon_512_png))
+        .route("/icon-maskable.png", get(icon_maskable_png))
+        .route("/manifest.webmanifest", get(manifest))
         .route("/healthz", get(healthz))
         .route("/alive", axum::routing::post(alive))
         .route("/goodbye", axum::routing::post(goodbye))
@@ -224,6 +237,23 @@ async fn icon_png() -> Response {
 
 async fn icon_on_light_png() -> Response {
     png_response(ICON_ON_LIGHT_PNG)
+}
+
+async fn icon_192_png() -> Response {
+    png_response(ICON_192_PNG)
+}
+
+async fn icon_512_png() -> Response {
+    png_response(ICON_512_PNG)
+}
+
+async fn icon_maskable_png() -> Response {
+    png_response(ICON_MASKABLE_PNG)
+}
+
+/// Served with its own media type, which the browser checks before using it.
+async fn manifest() -> Response {
+    asset_response(MANIFEST, "application/manifest+json; charset=utf-8")
 }
 
 fn png_response(bytes: &'static [u8]) -> Response {

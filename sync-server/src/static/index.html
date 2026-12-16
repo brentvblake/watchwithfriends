@@ -10,6 +10,14 @@
       suits where it lands: white in a dark tab bar, black in a light one.
       The plain link last is the fallback for anything that ignores `media`.
     -->
+    <!--
+      An app window takes its icon from the manifest, not the favicon. Without
+      this Chrome draws the first letter of the title on a coloured circle,
+      which is where the yellow "W" came from.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+
     <link rel="icon" href="/icon-on-light.png" media="(prefers-color-scheme: light)" />
     <link rel="icon" href="/icon.png" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icon.png" />

@@ -52,6 +52,11 @@ open it - `watch-party-windows.exe` or `watch-party-linux`.
 Then: open the app, type the same room name as your friend, press **Open
 room**.
 
+**Stopping it.** Just close the Watch Party window. On Windows there is no
+console window to close, so the program watches for the page going away and
+stops itself within about a minute - otherwise every launch would leave
+another copy running.
+
 **Updates.** The app checks GitHub for a newer release when it starts and shows
 a bar at the top when there is one, with an **Update now** button that
 downloads and installs it in a single click. Restart the app and you are on the

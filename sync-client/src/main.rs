@@ -72,11 +72,8 @@ fn main() -> Result<()> {
     // wry exposes a single cross-platform constructor; the backend (WebView2,
     // WebKitGTK or WKWebView) is selected at compile time from the crate's
     // features.
-    let builder = WebViewBuilder::new(&window);
-
-    let builder = builder
+    let builder = WebViewBuilder::new(&window)
         .with_url(&url)
-        .context("could not open the page")?
         .with_devtools(args.devtools);
 
     // Keep the webview alive for the lifetime of the event loop.

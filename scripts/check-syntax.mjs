@@ -21,6 +21,7 @@ const modules = [
   'app.js',
   'handshake.js',
   'negotiation.js',
+  'pairing.js',
   'peer.js',
   'room-state.js',
   'screen.js',

@@ -1,7 +1,7 @@
 use clap::Parser;
 use tracing::info;
 
-use sync_server::app;
+use sync_server::{app, lan_ip};
 
 /// Where the automatic port search starts, and how many ports it will try
 /// before giving up.
@@ -230,16 +230,6 @@ fn open_browser(port: u16) {
         Ok(_) => info!("opened {url}"),
         Err(err) => info!("could not open a browser ({err}); open {url} yourself"),
     }
-}
-
-/// Best-effort LAN address of this machine, for the link friends will open.
-///
-/// Connecting a UDP socket sends no packets; it just asks the OS which local
-/// address it would route from, which is the address friends can reach.
-fn lan_ip() -> Option<std::net::IpAddr> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("1.1.1.1:80").ok()?;
-    socket.local_addr().ok().map(|addr| addr.ip())
 }
 
 /// Print the copy-and-paste link, since the port may not be the default one.

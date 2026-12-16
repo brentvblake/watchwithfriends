@@ -254,7 +254,20 @@ What the current tests do *not* cover, worst first:
 - [x] A "Check for updates" button, which skips the six-hour cache and says
       so when you are already up to date
 - [x] Monochrome theme built around the app's icon
-- [ ] Remember display name between sessions
+- [x] Remembers who you watch with, the room, your name and your quality, and
+      offers a one-click "Host for Alex" / "Join Alex". Codes are copied to the
+      clipboard the moment they exist.
+- [x] The invite button copies the machine's network address rather than
+      `localhost`, which was no use to anybody, and hides itself when there is
+      no such address
+
+### What cannot be removed without a forwarded port
+
+The code exchange itself. An offer carries ICE credentials and a port mapping
+that are valid for one session, so a saved one simply fails to connect.
+Skipping the exchange needs one side reachable at a known address, which means
+forwarding a port - declined, so the exchange stays. Everything around it is
+now remembered, which takes it from roughly eight actions to two pastes.
 - [ ] Graceful behaviour when the host's upload cannot keep up
 - [ ] Guest-to-host sharing, if it is ever wanted (the glare guard is already
       in place for it)

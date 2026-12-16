@@ -27,6 +27,15 @@ import { ANSWER, OFFER, decodeSignal, encodeSignal, expectKind } from '/handshak
 import { acceptAnswer, acceptOffer, createOffer, watchConnection } from '/peer.js';
 import { checkForUpdate } from '/update.js';
 import {
+  GUEST,
+  HOST,
+  describePairing,
+  forgetPairing,
+  loadPairing,
+  roomFor,
+  savePairing,
+} from '/pairing.js';
+import {
   RTC_ENVELOPE,
   createNegotiator,
   isNegotiationMessage,
@@ -76,7 +85,12 @@ const fromPath = location.pathname.startsWith('/room/')
   ? decodeURIComponent(location.pathname.slice(6))
   : null;
 const fromQuery = new URLSearchParams(location.search).get('room');
-const roomId = sanitizeRoomId(fromPath || fromQuery || 'main');
+const remembered = loadPairing();
+
+// A room named in the URL wins; otherwise reuse the one from last time, so
+// the room, its chat and its members feel like the same place rather than a
+// fresh one on every launch.
+const roomId = sanitizeRoomId(fromPath || fromQuery || roomFor(remembered, 'main'));
 
 const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
 const WS_URL = wsProto + '//' + location.host + '/ws/' + encodeURIComponent(roomId);
@@ -576,6 +590,76 @@ function connect() {
 }
 
 
+
+/* -------------------------------------------------- remembered sessions */
+
+/**
+ * Remember this session once a connection actually succeeds.
+ *
+ * Only on success, deliberately: a failed attempt should not leave behind a
+ * reconnect button that has never worked.
+ */
+function rememberThisSession(role) {
+  const friend = $('friend-name')?.value?.trim() || remembered?.friend || 'my friend';
+
+  savePairing({
+    friend,
+    room: roomId,
+    role,
+    quality: $('share-quality')?.value ?? null,
+  });
+
+  renderPairing();
+}
+
+/** Show who you last watched with, and offer to do it again. */
+function renderPairing() {
+  const pairing = loadPairing();
+  const row = $('pairing-row');
+  const button = $('pairing-go');
+  const forget = $('pairing-forget');
+  const field = $('friend-name');
+
+  if (!row || !button) return;
+
+  if (!pairing) {
+    row.hidden = true;
+    return;
+  }
+
+  row.hidden = false;
+  button.textContent = describePairing(pairing);
+  if (field && !field.value) field.value = pairing.friend;
+
+  if (forget && !forget.dataset.wired) {
+    forget.dataset.wired = '1';
+    forget.addEventListener('click', () => {
+      forgetPairing();
+      renderPairing();
+      setP2pStatus('Forgotten. Next time starts fresh.');
+    });
+  }
+
+  if (!button.dataset.wired) {
+    button.dataset.wired = '1';
+    button.addEventListener('click', () => {
+      // Straight into the half of the exchange you had last time, with the
+      // code generated and copied for you.
+      if (loadPairing()?.role === GUEST) startJoining();
+      else startHosting();
+    });
+  }
+}
+
+/** Restore the quality you chose last time. */
+function restoreQuality() {
+  const saved = loadPairing()?.quality;
+  const picker = $('share-quality');
+  if (saved && picker && [...picker.options].some((o) => o.value === saved)) {
+    picker.value = saved;
+  }
+}
+
 /* ------------------------------------------------- connection code ui */
 
 function setP2pStatus(text) {
@@ -591,7 +675,7 @@ function setP2pBusy(busy) {
 }
 
 /** Show a code to copy out, with a one-line instruction above it. */
-function showCode(code, instruction) {
+async function showCode(code, instruction) {
   const panel = $('p2p-panel');
   if (panel) panel.hidden = false;
 
@@ -603,6 +687,16 @@ function showCode(code, instruction) {
 
   const label = $('p2p-code-label');
   if (label) label.textContent = instruction;
+
+  // Put it on the clipboard straight away. The code is useless until it has
+  // been sent to somebody, so copying is always the next step.
+  try {
+    await navigator.clipboard.writeText(code);
+    setP2pStatus('Code copied - paste it to your friend.');
+  } catch {
+    // Clipboard access can be refused; the box is there to copy by hand.
+    if (field) field.select();
+  }
 }
 
 /**
@@ -1015,6 +1109,8 @@ function wireShareUi() {
     quality.addEventListener('change', async () => {
       if (!shareSender) return;
 
+      savePairing({ quality: quality.value });
+
       const preset = await applyQuality(shareSender, quality.value);
       const shortfall = shareStream ? describeShortfall(shareStream, quality.value) : null;
 
@@ -1057,6 +1153,7 @@ async function startHosting() {
     });
 
     channel.addEventListener('open', () => {
+      rememberThisSession(HOST);
       attachGuestChannel(roomServer, guestId, channel, {
         intercept: (msg) => {
           if (!isNegotiationMessage(msg)) return false;
@@ -1075,7 +1172,7 @@ async function startHosting() {
       if (fatal) setConn('connection failed', true);
     });
 
-    showCode(
+    await showCode(
       await encodeSignal(signal),
       'Send this code to your friend, then paste their reply below.',
     );
@@ -1122,6 +1219,7 @@ async function startJoining() {
         });
 
         channel.addEventListener('open', () => {
+          rememberThisSession(GUEST);
           useTransport(
             new PeerTransport(channel, {
               intercept: (msg) => {
@@ -1149,7 +1247,7 @@ async function startJoining() {
       if (fatal) setConn('connection failed', true);
     });
 
-    showCode(
+    await showCode(
       await encodeSignal(signal),
       'Send this reply code back to your friend. The video starts once they paste it.',
     );
@@ -1214,17 +1312,39 @@ $('chat-form').addEventListener('submit', (e) => {
   input.value = '';
 });
 
-$('copy-link').addEventListener('click', () => {
-  const url = location.href;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard
-      .writeText(url)
-      .then(() => flash('Invite link copied'))
-      .catch(() => flash(url));
-  } else {
-    flash(url);
+/**
+ * Copy a link to this room for someone on the same network.
+ *
+ * It used to copy `location.href`, which is a `localhost` address and
+ * therefore no use to anybody but you. Now it copies this machine's address
+ * on the local network, and the button says plainly that this is all it is
+ * good for - a friend somewhere else needs the connection code, not a link.
+ */
+async function wireLocalLink() {
+  const button = $('copy-link');
+  if (!button) return;
+
+  const build = await loadBuildInfo();
+  const ip = build?.lan_ip;
+
+  if (!ip) {
+    // No network address worth offering, so do not offer one.
+    button.hidden = true;
+    return;
   }
-});
+
+  const url = `http://${ip}:${location.port}/room/${encodeURIComponent(roomId)}`;
+  button.title = `${url} - only works for someone on your network`;
+
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      flash('Link copied - works for people on your network');
+    } catch {
+      flash(url);
+    }
+  });
+}
 
 setInterval(() => {
   $('clock').textContent =
@@ -1237,6 +1357,9 @@ wireShareUi();
 setShareAvailable(false);
 announceUpdates();
 wireUpdateCheck();
+wireLocalLink();
+renderPairing();
+restoreQuality();
 connect();
 setInterval(watchdog, TICK_MS);
 render();

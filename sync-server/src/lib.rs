@@ -35,6 +35,7 @@ pub const TRANSPORT_JS: &str = include_str!("static/transport.js");
 pub const ROOM_STATE_JS: &str = include_str!("static/room-state.js");
 pub const NEGOTIATION_JS: &str = include_str!("static/negotiation.js");
 pub const SCREEN_JS: &str = include_str!("static/screen.js");
+pub const PAIRING_JS: &str = include_str!("static/pairing.js");
 pub const UPDATE_JS: &str = include_str!("static/update.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
@@ -87,6 +88,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/room-state.js", get(room_state_js))
         .route("/negotiation.js", get(negotiation_js))
         .route("/screen.js", get(screen_js))
+        .route("/pairing.js", get(pairing_js))
         .route("/update.js", get(update_js))
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
@@ -141,6 +143,10 @@ async fn screen_js() -> Response {
     asset_response(SCREEN_JS, "application/javascript; charset=utf-8")
 }
 
+async fn pairing_js() -> Response {
+    asset_response(PAIRING_JS, "application/javascript; charset=utf-8")
+}
+
 async fn update_js() -> Response {
     asset_response(UPDATE_JS, "application/javascript; charset=utf-8")
 }
@@ -169,6 +175,16 @@ fn asset_response(body: &'static str, content_type: &'static str) -> Response {
 
 async fn healthz() -> &'static str {
     "ok"
+}
+
+/// Best-effort LAN address of this machine, for the link friends will open.
+///
+/// Connecting a UDP socket sends no packets; it just asks the OS which local
+/// address it would route from, which is the address friends can reach.
+pub fn lan_ip() -> Option<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("1.1.1.1:80").ok()?;
+    socket.local_addr().ok().map(|addr| addr.ip())
 }
 
 /// Whether this build can replace itself, and why not if it cannot.
@@ -220,6 +236,10 @@ async fn version() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "repo": REPO,
+        // Only reachable by someone on the same network. The page labels it
+        // as such, because a `localhost` link - which is what the invite
+        // button used to copy - is no use to anyone but yourself.
+        "lan_ip": lan_ip().map(|ip| ip.to_string()),
     }))
 }
 

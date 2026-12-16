@@ -575,3 +575,15 @@ body {
   vertical-align: -0.25rem;
   image-rendering: -webkit-optimize-contrast;
 }
+
+.friend-label {
+  display: block;
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.p2p .name {
+  width: 100%;
+  margin-bottom: 0.6rem;
+}

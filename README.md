@@ -201,6 +201,18 @@ Useful endpoints:
 - **Clock sync accuracy** is roughly half your round-trip time, typically
   10-50ms on a LAN.
 
+## Watching with the same person often
+
+The app remembers who you last watched with, the room, your name and your
+quality setting, and offers a single button - "Host for Alex" or "Join Alex" -
+that goes straight into the half of the exchange you did last time, with the
+code already on your clipboard.
+
+The two codes themselves cannot be saved. An offer contains ICE credentials
+and a port mapping that only last for one session, so a stored one would fail
+to connect. Removing the exchange altogether needs one side reachable at a
+fixed address, which means forwarding a port on the router.
+
 ## What is next
 
 See [ROADMAP.md](ROADMAP.md) for the plan, what is decided and what is still

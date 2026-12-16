@@ -26,7 +26,7 @@
         <div class="room">
           <span class="muted">room</span>
           <code id="room-id"></code>
-          <button id="copy-link" class="btn tiny" type="button">Copy invite link</button>
+          <button id="copy-link" class="btn tiny" type="button">Copy local link</button>
         </div>
 
         <input
@@ -122,6 +122,21 @@
               Connect straight to a friend. No port forwarding, nothing hosted -
               but you each paste a code once to get started.
             </p>
+
+            <label class="friend-label" for="friend-name">Watching with</label>
+            <input
+              id="friend-name"
+              class="name"
+              type="text"
+              maxlength="24"
+              placeholder="their name"
+              autocomplete="off"
+            />
+
+            <div class="p2p-actions" id="pairing-row" hidden>
+              <button class="btn primary" id="pairing-go" type="button">Reconnect</button>
+              <button class="btn tiny" id="pairing-forget" type="button">Forget</button>
+            </div>
 
             <div class="p2p-actions">
               <button class="btn" id="host-btn" type="button">Host a room</button>

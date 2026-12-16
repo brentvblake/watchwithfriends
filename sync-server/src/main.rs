@@ -23,6 +23,13 @@ struct Args {
     /// used, so a port already taken by something else is not a hard failure.
     #[arg(short, long)]
     port: Option<u16>,
+
+    /// Do not open a browser on startup.
+    ///
+    /// Opening one is the default, because most people start this by
+    /// double-clicking it and should not have to find the address themselves.
+    #[arg(long)]
+    no_open: bool,
 }
 
 #[tokio::main]
@@ -47,7 +54,11 @@ async fn main() -> anyhow::Result<()> {
 
     let addr = listener.local_addr()?;
     info!("watch-party server listening on http://{addr}");
-    print_share_banner(addr.port());
+    print_share_banner(addr.port(), !args.no_open);
+
+    if !args.no_open {
+        open_browser(addr.port());
+    }
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
@@ -101,6 +112,47 @@ async fn bind_first_free(
     anyhow::bail!("every port from {start} to {last} is already in use")
 }
 
+/// Open the app in whatever browser the person already uses.
+///
+/// This is what makes double-clicking the program enough: the window appears by
+/// itself and nobody has to copy an address out of a console.
+///
+/// `localhost` rather than the LAN address on purpose - it is a secure origin,
+/// which a bare IP is not, and screen capture is only allowed on one of those.
+///
+/// Failure is deliberately quiet. The address is printed either way, and a
+/// machine with no browser (a server, a bare container) is not a problem worth
+/// stopping for.
+fn open_browser(port: u16) {
+    let url = format!("http://localhost:{port}");
+
+    // A headless machine has nothing to open, and on Linux `xdg-open` would
+    // block or fail confusingly.
+    #[cfg(unix)]
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        info!("no display detected, not opening a browser");
+        return;
+    }
+
+    let spawned = if cfg!(target_os = "windows") {
+        // Through `cmd` because `start` is a shell builtin, not a program.
+        // The empty "" is the window title, which `start` would otherwise take
+        // the URL to be.
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(&url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(&url).spawn()
+    };
+
+    match spawned {
+        Ok(_) => info!("opened {url}"),
+        Err(err) => info!("could not open a browser ({err}); open {url} yourself"),
+    }
+}
+
 /// Best-effort LAN address of this machine, for the link friends will open.
 ///
 /// Connecting a UDP socket sends no packets; it just asks the OS which local
@@ -112,23 +164,32 @@ fn lan_ip() -> Option<std::net::IpAddr> {
 }
 
 /// Print the copy-and-paste link, since the port may not be the default one.
-fn print_share_banner(port: u16) {
+///
+/// `opening` says whether a browser is on its way, so the banner does not
+/// promise a window that will never appear.
+fn print_share_banner(port: u16, opening: bool) {
     let host = match lan_ip() {
         Some(ip) => ip.to_string(),
         None => "<your-ip>".to_string(),
     };
 
     println!();
-    println!("  Watch Party is running.");
+    if opening {
+        println!("  Watch Party is running. Your browser should open by itself.");
+    } else {
+        println!("  Watch Party is running. Open the address below to use it.");
+    }
     println!();
-    println!("  Send your friends this link:");
+    println!("  Leave this window open while you watch. Closing it stops the app.");
+    println!();
+    println!("  If you are all on the same network, friends can use this link:");
     println!();
     println!("      http://{host}:{port}/room/friday-night");
     println!();
-    println!("  Any room name works - everyone who opens the same link watches together.");
-    println!("  On this computer:  http://localhost:{port}");
     println!();
-    println!("  Press Ctrl+C to stop.");
+    println!("  Otherwise open the app and use \"Host a room\" to connect directly.");
+    println!();
+    println!("  On this computer:  http://localhost:{port}");
     println!();
 }
 

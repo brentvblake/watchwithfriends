@@ -1,0 +1,114 @@
+# Build the downloads friends actually use.
+#
+# Tag a commit and this produces one file per platform, attached to a GitHub
+# release. Nobody needs Rust, cargo or a terminal to run the result - they
+# download it, double-click it, and their browser opens.
+#
+#     git tag v0.1.0 && git push origin v0.1.0
+#
+# Only `sync-server` is built. It is the app now: pure Rust with no system
+# libraries, so it cross-compiles cleanly. `sync-client` needs GTK and WebKit
+# on Linux, which is a far harder build for no benefit while the browser does
+# the job better.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  # Lets you check the build works without tagging anything.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            label: linux
+            artifact: watch-party-linux
+            binary: sync-server
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: windows
+            artifact: watch-party-windows.exe
+            binary: sync-server.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Pinned rather than relying on whatever the runner happens to ship:
+      # `node --test` over a directory needs a recent enough Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Test
+        run: cargo test -p sync-server
+
+      - name: Check the client modules parse
+        run: node scripts/check-syntax.mjs
+
+      - name: Test the sync maths and room state
+        run: node --test sync-server/src/static/
+
+      - name: Build
+        run: cargo build -p sync-server --release --target ${{ matrix.target }}
+
+      - name: Name it something a person can recognise
+        shell: bash
+        run: |
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" \
+             "${{ matrix.artifact }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            watch-party-linux
+            watch-party-windows.exe
+          body: |
+            ## Watch a video together
+
+            **Download the file for your computer, then open it.**
+
+            - Windows: `watch-party-windows.exe`
+            - Linux: `watch-party-linux` (you may need to mark it executable
+              first: `chmod +x watch-party-linux`)
+
+            Your browser opens by itself. One of you clicks **Host a room** and
+            sends the code; the other clicks **Join a friend** and pastes it in.
+            Then send the reply code back.
+
+            Leave the small black window open while you watch - closing it
+            stops the app.
+
+            Windows may warn that it does not recognise the program. That is
+            because it is not signed by a company; choose "More info" and "Run
+            anyway" if you trust the download.

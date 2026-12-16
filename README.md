@@ -2,11 +2,16 @@
 
 Watch YouTube videos together with friends, in sync.
 
-One person runs the server; everyone else opens the room link. Playback state
-(play/pause/seek/speed/video) is shared, and every client continuously corrects
-its own drift against a server-authoritative timeline.
+Both people run the app, whoever creates a room hosts it, and the two browsers
+connect directly to each other. Playback state (play/pause/seek/speed/video) is
+shared, and every client continuously corrects its own drift against the host's
+timeline.
 
-Works on Windows and Linux. Pure Rust, no platform-specific code.
+Nothing is hosted and nothing needs port forwarding - the two of you exchange a
+connection code once per session. There is also a plain LAN mode, where friends
+on the same network just open a link.
+
+Works on Windows and Linux.
 
 ## How the sync works
 
@@ -26,9 +31,32 @@ The server holds the single source of truth:
 Every state change is tagged with the peer that caused it, so a client never
 fights its own command.
 
-## Quick start
+## For your friends: just download it
 
-### 1. Run the server
+Nobody needs Rust, cargo or a terminal.
+
+1. Download the file for your computer from the
+   [latest release](../../releases/latest):
+   - **Windows** - `watch-party-windows.exe`
+   - **Linux** - `watch-party-linux`, then `chmod +x watch-party-linux`
+2. Open it. Your browser appears by itself.
+3. One of you clicks **Host a room** and sends the code over Discord; the other
+   clicks **Join a friend** and pastes it in, then sends the reply code back.
+
+Leave the small black window open while you watch - closing it stops the app.
+
+On Windows, SmartScreen may say it does not recognise the program. That is
+because it is not signed by a company, not because anything is wrong with it;
+choose "More info" then "Run anyway".
+
+Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml)
+when a tag is pushed:
+
+    git tag v0.1.0 && git push origin v0.1.0
+
+## Building it yourself
+
+### 1. Run it
 
     cargo run -p sync-server --release
 
@@ -107,6 +135,7 @@ screen-sharing plan.
 | --- | --- | --- |
 | `--host <addr>` | `0.0.0.0` | Address to bind |
 | `-p, --port <n>` | auto | Exact port to bind. Omitted: first free port from 8080 up |
+| `--no-open` | off | Do not open a browser on startup |
 
 Useful endpoints:
 
@@ -127,16 +156,18 @@ Useful endpoints:
 
 - **Volume is local.** Each person controls their own volume; sharing it would
   be a poor experience when someone is on headphones.
-- **Anyone can control playback.** There is no host lock yet.
+- **Anyone can control playback.** Creating a room makes you the host, but the
+  role only decides who streams, not who is in charge. Anyone can pause.
+- **No TURN relay.** If two networks cannot be hole-punched, the connection
+  fails rather than falling back; the host can forward a port to work around it.
+- **Screen sharing is not built yet.** See [ROADMAP.md](ROADMAP.md).
 - **Embedding.** Some videos block embedding; the client shows a clear message
   when that happens.
 - **Clock sync accuracy** is roughly half your round-trip time, typically
   10-50ms on a LAN.
 
-## Ideas for next steps
+## What is next
 
-- Host permissions (only the host can play/pause/seek)
-- Up-next queue with voting
-- Room passwords / private rooms
-- Voice chat
-- Reconnect with full state replay after a long disconnect
+See [ROADMAP.md](ROADMAP.md) for the plan, what is decided and what is still
+open. The short version: screen sharing, so you can watch anything rather than
+only YouTube.

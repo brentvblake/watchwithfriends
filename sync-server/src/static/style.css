@@ -635,3 +635,32 @@ body {
   margin: 0;
   opacity: 0.8;
 }
+
+/* --------------------------------------------------------- debug log */
+
+.log-panel {
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--panel);
+}
+
+.log-panel h2 {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.log-panel pre {
+  max-height: 22rem;
+  overflow: auto;
+  margin: 0.6rem 0 0;
+  padding: 0.6rem;
+  border-radius: 0.3rem;
+  background: #000;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

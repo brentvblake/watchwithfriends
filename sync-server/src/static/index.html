@@ -191,6 +191,8 @@
             </div>
 
             <div class="updates">
+              <button class="btn tiny" id="show-log" type="button">Debug log</button>
+              <button class="btn tiny" id="copy-log" type="button">Copy log</button>
               <button class="btn tiny" id="check-updates" type="button">
                 Check for updates
               </button>
@@ -217,6 +219,16 @@
             </div>
           </div>
         </aside>
+        <div class="log-panel" id="log-panel" hidden>
+          <h2>Debug log</h2>
+          <p class="update-note">
+            If something did not work, press <strong>Copy log</strong> and send
+            it over. It says which addresses were found and what the connection
+            did, which is what decides why two people could not meet.
+          </p>
+          <pre id="log-body"></pre>
+        </div>
+
         <div class="shortcut-help" id="shortcut-help" hidden>
           <h2>Keyboard shortcuts</h2>
         </div>

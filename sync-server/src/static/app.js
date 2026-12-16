@@ -35,6 +35,15 @@ import {
 import { checkForUpdate } from '/update.js';
 import { loadSettings, saveSettings, settings } from '/settings.js';
 import {
+  describeCandidate,
+  diagnoseCandidates,
+  entriesSnapshot,
+  formatEntry,
+  formatLog,
+  log,
+  onEntry,
+} from '/log.js';
+import {
   SHORTCUT_HELP,
   resolveShortcut,
   shouldPreventDefault,
@@ -696,6 +705,123 @@ function restoreQuality() {
 
 
 
+
+/* ----------------------------------------------------------------- log */
+
+/**
+ * Catch what the browser would otherwise only say in devtools.
+ *
+ * Someone whose connection failed is not going to open devtools, and the
+ * facts that explain it - which addresses were gathered, what the connection
+ * state did - are all in there.
+ */
+function captureDiagnostics() {
+  window.addEventListener('error', (event) => {
+    log.error('page', event.message ?? String(event.error ?? 'unknown error'));
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    log.error('page', `unhandled: ${event.reason?.message ?? event.reason}`);
+  });
+
+  const realError = console.error.bind(console);
+  console.error = (...args) => {
+    log.error('console', args.map(String).join(' '));
+    realError(...args);
+  };
+}
+
+/**
+ * Log everything about a peer connection that bears on whether it works.
+ *
+ * The candidate types are the important part: with no `srflx` on one side,
+ * two people on different networks can never connect, and nothing in the UI
+ * would otherwise say so.
+ */
+function watchForDiagnostics(pc, label) {
+  const types = [];
+
+  pc.addEventListener('icecandidate', (event) => {
+    const described = describeCandidate(event.candidate);
+    if (!described) return;
+
+    if (event.candidate?.candidate) {
+      types.push(described.split(' ')[0]);
+      log.info(label, `found a ${described} address`);
+      return;
+    }
+
+    log.info(label, `finished looking for addresses: ${types.join(', ') || 'none'}`);
+
+    const advice = diagnoseCandidates(types);
+    if (advice) {
+      log.warn(label, advice);
+      setRelayStatus(advice);
+    }
+  });
+
+  pc.addEventListener('iceconnectionstatechange', () =>
+    log.info(label, `ice ${pc.iceConnectionState}`),
+  );
+  pc.addEventListener('connectionstatechange', () => {
+    const state = pc.connectionState;
+    const line = `connection ${state}`;
+
+    if (state === 'failed') {
+      log.error(label, `${line} - the two networks would not allow a direct connection`);
+    } else {
+      log.info(label, line);
+    }
+  });
+  pc.addEventListener('signalingstatechange', () =>
+    log.info(label, `signalling ${pc.signalingState}`),
+  );
+}
+
+/** Show the log, with a button to copy it. */
+function wireLogPanel() {
+  const panel = $('log-panel');
+  const body = $('log-body');
+  const show = $('show-log');
+  const copy = $('copy-log');
+
+  if (!panel || !body || !show) return;
+
+  const render = () => {
+    body.textContent = entriesSnapshot().map(formatEntry).join('\n') || 'Nothing logged yet.';
+    body.scrollTop = body.scrollHeight;
+  };
+
+  show.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) render();
+  });
+
+  onEntry(() => {
+    if (!panel.hidden) render();
+  });
+
+  copy?.addEventListener('click', async () => {
+    const text = formatLog({
+      version: buildInfo?.version,
+      relay: relayAddress() || buildInfo?.relay,
+      room: $('relay-room')?.value,
+      userAgent: navigator.userAgent,
+    });
+
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = 'Copied';
+      setTimeout(() => {
+        copy.textContent = 'Copy log';
+      }, 1500);
+    } catch {
+      // Clipboard refused; show it so it can be selected by hand.
+      body.textContent = text;
+    }
+  });
+}
+
 /* ----------------------------------------------------------- shortcuts */
 
 /**
@@ -812,6 +938,7 @@ function relayAddress() {
 function setRelayStatus(text) {
   const node = $('relay-status');
   if (node) node.textContent = text ?? '';
+  if (text) log.info('relay', text);
 }
 
 /**
@@ -873,6 +1000,7 @@ async function makeRelayPeer(peerId, polite, isAuthority) {
   if (channel) wire(channel);
   else pc.addEventListener('datachannel', (event) => wire(event.channel));
 
+  watchForDiagnostics(pc, polite ? 'peer (answering)' : 'peer (offering)');
   onRemoteStream(pc, (stream) => showSharedScreen(stream));
   watchConnection(pc, ({ text, fatal }) => {
     setRelayStatus(text);
@@ -1502,6 +1630,7 @@ async function startHosting() {
 
     // A guest is only in the room once its channel is live.
     const guestId = `guest-${(hostConnections += 1)}`;
+    watchForDiagnostics(pc, 'peer (code, offering)');
     addSharePeer(pc);
 
     // Anyone connected may share, so the host has to be able to receive too.
@@ -1577,6 +1706,7 @@ async function startJoining() {
 
     const { pc, signal, iceComplete } = await acceptOffer(offer, {
       onChannel: (channel) => {
+        watchForDiagnostics(pc, 'peer (code, answering)');
         const negotiator = createNegotiator(pc, {
           send: (msg) => channel.send(JSON.stringify(msg)),
           // The guest gives way if both sides ever offer at once.
@@ -1746,6 +1876,8 @@ setInterval(() => {
     clockRtt == null ? '' : 'clock ~' + Math.round(clockRtt / 2) + 'ms off';
 }, 1000);
 
+captureDiagnostics();
+log.info('app', 'started');
 loadYouTubeApi();
 wireP2pUi();
 wireShareUi();
@@ -1756,6 +1888,7 @@ wireLocalLink();
 wireRelayUi();
 applySavedSettings();
 wireShortcuts();
+wireLogPanel();
 renderPairing();
 restoreQuality();
 connect();

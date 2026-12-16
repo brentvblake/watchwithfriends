@@ -251,6 +251,22 @@ and audio never pass through it**, and it stores nothing, so a saved room is
 just a name you both remember. Whoever is in a room first owns the playback
 timeline. See [relay/worker/README.md](relay/worker/README.md).
 
+## When something does not work
+
+Press **Debug log** in the sidebar, then **Copy log**, and send it over. It
+records which addresses WebRTC found, what the connection state did, and what
+the relay said - which is what decides why two people could not meet, and none
+of it is visible otherwise.
+
+The line to look for is the one listing the addresses found. If it says only
+`host`, the STUN lookup did not get through and a connection to someone
+outside your own network cannot form. If both sides show `srflx` and the
+connection still fails, the two networks will not punch through to each other,
+and with no TURN relay there is nothing to fall back to.
+
+**Check both people are on the same version**, shown under "Check for
+updates". Older builds have no relay in them at all.
+
 ## Keyboard
 
 | Key | Does |

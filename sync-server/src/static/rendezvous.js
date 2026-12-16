@@ -18,6 +18,27 @@
  * twice. That removes the glare problem rather than resolving it.
  * ========================================================================= */
 
+/** How long to wait before the first reconnection attempt. */
+export const RECONNECT_MIN_MS = 1000;
+
+/** The longest it will ever wait between attempts. */
+export const RECONNECT_MAX_MS = 30_000;
+
+/**
+ * How long to wait before attempt number `attempt` (counting from 1).
+ *
+ * Doubles each time up to a ceiling, with a little randomness so two people
+ * whose connection dropped at the same moment do not retry in lockstep
+ * forever.
+ */
+export function reconnectDelay(attempt, random = Math.random) {
+  const doubled = RECONNECT_MIN_MS * 2 ** Math.max(0, attempt - 1);
+  const capped = Math.min(doubled, RECONNECT_MAX_MS);
+
+  // Up to a quarter of the delay, so attempts spread out rather than collide.
+  return Math.round(capped * (1 + random() * 0.25));
+}
+
 /** Rooms are typed by people and go in URLs, so keep them boring. */
 export const MAX_ROOM_ID_LEN = 64;
 
@@ -73,34 +94,73 @@ export function joinViaRelay(options) {
     open = (url) => new WebSocket(url),
     onStatus = () => {},
     onError = () => {},
+    schedule = setTimeout,
+    random = Math.random,
   } = options;
 
-  const socket = open(relayUrl(relay, room));
+  const url = relayUrl(relay, room);
   const peers = new Map();
+
+  let socket = null;
   let selfId = null;
   let closed = false;
+  let attempt = 0;
 
   const send = (message) => {
     try {
-      socket.send(JSON.stringify(message));
+      socket?.send(JSON.stringify(message));
     } catch (err) {
       onError(err instanceof Error ? err : new Error(String(err)));
     }
   };
 
-  socket.addEventListener('open', () => {
-    onStatus(`Waiting in "${room}"...`);
-  });
+  /**
+   * Try the relay again, backing off.
+   *
+   * Reconnecting matters more than it looks: the relay is only needed to set
+   * a connection up, but without it a friend who drops can never be
+   * reintroduced, and you would both sit staring at a dead room.
+   */
+  const scheduleReconnect = () => {
+    if (closed) return;
 
-  socket.addEventListener('error', () => {
-    onError(new Error('Could not reach the relay. Check the address, or use a code instead.'));
-  });
+    attempt += 1;
+    const delay = reconnectDelay(attempt, random);
+    onStatus(`Lost the relay. Trying again in ${Math.round(delay / 1000)}s...`);
+    schedule(connect, delay);
+  };
 
-  socket.addEventListener('close', () => {
-    if (!closed) onStatus('Lost the relay. Anyone already connected stays connected.');
-  });
+  function connect() {
+    if (closed) return;
 
-  socket.addEventListener('message', async (event) => {
+    try {
+      socket = open(url);
+    } catch (err) {
+      onError(err instanceof Error ? err : new Error(String(err)));
+      scheduleReconnect();
+      return;
+    }
+
+    socket.addEventListener('open', () => {
+      attempt = 0;
+      onStatus(`Waiting in "${room}"...`);
+    });
+
+    socket.addEventListener('error', () => {
+      onError(new Error('Could not reach the relay. Check the address, or use a code instead.'));
+    });
+
+    socket.addEventListener('close', () => {
+      if (closed) return;
+      // Anyone already connected stays connected: media is peer to peer and
+      // does not go through here.
+      scheduleReconnect();
+    });
+
+    socket.addEventListener('message', onMessage);
+  }
+
+  async function onMessage(event) {
     let message;
     try {
       message = JSON.parse(event.data);
@@ -119,9 +179,18 @@ export function joinViaRelay(options) {
             return;
           }
 
-          // We arrived later, so we make the offers.
-          onStatus(`Connecting to ${waiting.length === 1 ? 'your friend' : 'everyone'}...`);
-          for (const peerId of waiting) {
+          // We arrived later, so we make the offers. After a reconnection
+          // some of these may be peers we are already talking to - their id
+          // only changes if they reconnected too - so skip those rather than
+          // opening a second connection to the same person.
+          const fresh = waiting.filter((id) => !peers.has(id));
+          if (fresh.length === 0) {
+            onStatus('Back in the room.');
+            return;
+          }
+
+          onStatus(`Connecting to ${fresh.length === 1 ? 'your friend' : 'everyone'}...`);
+          for (const peerId of fresh) {
             const peer = await createPeer(peerId, false);
             peers.set(peerId, peer);
             send({ type: 'offer', to: peerId, signal: await peer.makeOffer() });
@@ -166,17 +235,29 @@ export function joinViaRelay(options) {
     } catch (err) {
       onError(err instanceof Error ? err : new Error(String(err)));
     }
-  });
+  }
+
+  connect();
 
   return {
     peers,
+
+    /**
+     * Forget a peer whose connection has died.
+     *
+     * Without this, a peer that reconnects under a new id would be offered a
+     * second connection while the dead one lingers in the map.
+     */
+    dropPeer(peerId) {
+      peers.delete(peerId);
+    },
     get selfId() {
       return selfId;
     },
     close() {
       closed = true;
       try {
-        socket.close();
+        socket?.close();
       } catch {
         /* already gone */
       }

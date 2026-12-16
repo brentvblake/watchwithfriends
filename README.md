@@ -210,6 +210,9 @@ Useful endpoints:
   role only decides who streams, not who is in charge. Anyone can pause.
 - **No TURN relay.** If two networks cannot be hole-punched, the connection
   fails rather than falling back; the host can forward a port to work around it.
+- **If the relay drops**, the app keeps retrying with a widening gap, and
+  anyone already connected stays connected - media does not go through the
+  relay. A friend who drops out is reintroduced when they come back.
 - **Screen sharing** goes up to 4K60, through 1440p60 and 1080p60. What you
   actually get is capped by your upload speed and by the size of the window you
   share; the picker states the uplink each setting needs, and the app says so
@@ -247,6 +250,20 @@ It carries only the WebRTC handshake - a few kilobytes per session. **Video
 and audio never pass through it**, and it stores nothing, so a saved room is
 just a name you both remember. Whoever is in a room first owns the playback
 timeline. See [relay/worker/README.md](relay/worker/README.md).
+
+## Keyboard
+
+| Key | Does |
+| --- | --- |
+| `Space` or `K` | Play or pause, **for everyone** |
+| `J` or `←` | Back 10 seconds, for everyone |
+| `L` or `→` | Forward 10 seconds, for everyone |
+| `M` | Mute - only for you |
+| `F` | Fullscreen |
+| `/` | Jump to the chat box |
+| `?` | Show this list in the app |
+
+They do nothing while you are typing, so a message is never eaten by one.
 
 ## Watching with the same person often
 

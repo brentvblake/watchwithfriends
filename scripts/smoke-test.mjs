@@ -148,6 +148,7 @@ const requiredIds = [
   'relay-url',
   'relay-go',
   'relay-status',
+  'shortcut-help',
   'relay-advanced',
   'relay-builtin',
 ];

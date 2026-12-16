@@ -260,6 +260,45 @@ try {
     'screen sharing is disabled until a peer connects',
   );
 
+  // Shortcuts, live. The unit tests cover the keymap; this covers that the
+  // handler is actually attached and that typing is left alone.
+  const shortcuts = await evaluate(
+    host.sessionId,
+    `(() => {
+       const help = document.getElementById('shortcut-help');
+       const chat = document.getElementById('chat-input');
+       const press = (key, target) =>
+         (target ?? document.body).dispatchEvent(
+           new KeyboardEvent('keydown', { key, bubbles: true }),
+         );
+
+       const before = help.hidden;
+       press('?');
+       const openedByKey = before === true && help.hidden === false;
+
+       press('?');
+       const closedAgain = help.hidden === true;
+
+       // The important one: a shortcut must not eat what you are typing.
+       chat.focus();
+       press('?', chat);
+       const ignoredWhileTyping = help.hidden === true;
+
+       press('/');
+       const focusedChat = document.activeElement === chat;
+
+       return { openedByKey, closedAgain, ignoredWhileTyping, focusedChat };
+     })()`,
+  );
+
+  check(shortcuts.openedByKey, 'pressing ? shows the shortcut list');
+  check(shortcuts.closedAgain, 'and pressing it again hides it');
+  check(
+    shortcuts.ignoredWhileTyping,
+    'a shortcut does not fire while typing in the chat box',
+  );
+  check(shortcuts.focusedChat, 'pressing / jumps to the chat box');
+
   const qualities = await evaluate(
     host.sessionId,
     `[...document.getElementById('share-quality').options].map((o) => o.textContent)`,

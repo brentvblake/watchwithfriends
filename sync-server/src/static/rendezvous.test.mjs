@@ -320,3 +320,150 @@ test('closing stops the session quietly', async () => {
   assert.equal(socket.closed, true);
   assert.ok(!statuses.some((t) => /Lost the relay/.test(t)), 'a deliberate close is not a loss');
 });
+
+/* ---------------------------------------------------------- reconnecting */
+
+import { RECONNECT_MAX_MS, RECONNECT_MIN_MS, reconnectDelay } from './rendezvous.js';
+
+test('the wait doubles and then levels off', () => {
+  const fixed = () => 0; // no jitter, to see the shape
+
+  assert.equal(reconnectDelay(1, fixed), RECONNECT_MIN_MS);
+  assert.equal(reconnectDelay(2, fixed), RECONNECT_MIN_MS * 2);
+  assert.equal(reconnectDelay(3, fixed), RECONNECT_MIN_MS * 4);
+  assert.equal(reconnectDelay(50, fixed), RECONNECT_MAX_MS, 'it must not grow forever');
+});
+
+test('the wait is jittered so two people do not retry in lockstep', () => {
+  // Both ends of a dropped call reconnect at the same instant otherwise.
+  const low = reconnectDelay(3, () => 0);
+  const high = reconnectDelay(3, () => 1);
+
+  assert.ok(high > low, 'jitter should spread attempts out');
+  assert.ok(high <= low * 1.25 + 1, 'but not by much');
+});
+
+test('a dropped relay is retried', async () => {
+  const sockets = [];
+  const waits = [];
+  const statuses = [];
+
+  joinViaRelay({
+    relay: 'https://r.example',
+    room: 'm',
+    createPeer: fakePeerFactory(),
+    open: () => {
+      const s = fakeSocket();
+      sockets.push(s);
+      return s;
+    },
+    onStatus: (t) => statuses.push(t),
+    schedule: (fn, delay) => {
+      waits.push(delay);
+      fn(); // run it immediately so the test does not sleep
+    },
+  });
+
+  assert.equal(sockets.length, 1);
+
+  sockets[0].fire('close');
+
+  assert.equal(sockets.length, 2, 'it should have opened a new socket');
+  assert.ok(waits[0] >= RECONNECT_MIN_MS);
+  assert.ok(statuses.some((t) => /Trying again/.test(t)));
+});
+
+test('a deliberate close is not retried', async () => {
+  const sockets = [];
+
+  const session = joinViaRelay({
+    relay: 'https://r.example',
+    room: 'm',
+    createPeer: fakePeerFactory(),
+    open: () => {
+      const s = fakeSocket();
+      sockets.push(s);
+      return s;
+    },
+    schedule: (fn) => fn(),
+  });
+
+  session.close();
+  sockets[0].fire('close');
+
+  assert.equal(sockets.length, 1, 'closing means closing');
+});
+
+test('reconnecting does not open a second connection to the same friend', async () => {
+  // Their peer id only changes if they reconnected too. Offering again would
+  // leave two connections to one person.
+  const sockets = [];
+  const createPeer = fakePeerFactory();
+
+  joinViaRelay({
+    relay: 'https://r.example',
+    room: 'm',
+    createPeer,
+    open: () => {
+      const s = fakeSocket();
+      sockets.push(s);
+      return s;
+    },
+    schedule: (fn) => fn(),
+  });
+
+  await sockets[0].deliver({ type: 'hello', peer_id: 'me', peers: ['them'] });
+  await settle();
+  assert.equal(createPeer.made.length, 1);
+
+  sockets[0].fire('close');
+  await sockets[1].deliver({ type: 'hello', peer_id: 'me-again', peers: ['them'] });
+  await settle();
+
+  assert.equal(createPeer.made.length, 1, 'the existing connection should be kept');
+});
+
+test('a friend who reconnects under a new id is offered a connection', async () => {
+  const sockets = [];
+  const createPeer = fakePeerFactory();
+
+  const session = joinViaRelay({
+    relay: 'https://r.example',
+    room: 'm',
+    createPeer,
+    open: () => {
+      const s = fakeSocket();
+      sockets.push(s);
+      return s;
+    },
+    schedule: (fn) => fn(),
+  });
+
+  await sockets[0].deliver({ type: 'hello', peer_id: 'me', peers: ['them-old'] });
+  await settle();
+
+  // Their connection died, so it is dropped, and they come back as someone new.
+  session.dropPeer('them-old');
+  sockets[0].fire('close');
+  await sockets[1].deliver({ type: 'hello', peer_id: 'me', peers: ['them-new'] });
+  await settle();
+
+  assert.equal(createPeer.made.length, 2);
+  assert.equal(createPeer.made[1].peerId, 'them-new');
+});
+
+test('a peer can be dropped when its connection dies', () => {
+  const socket = fakeSocket();
+  const session = joinViaRelay({
+    relay: 'https://r.example',
+    room: 'm',
+    createPeer: fakePeerFactory(),
+    open: () => socket,
+    schedule: (fn) => fn(),
+  });
+
+  session.peers.set('them', {});
+  session.dropPeer('them');
+
+  assert.equal(session.peers.size, 0);
+});

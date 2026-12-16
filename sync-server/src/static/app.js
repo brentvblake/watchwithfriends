@@ -34,6 +34,11 @@ import {
 } from '/peer.js';
 import { checkForUpdate } from '/update.js';
 import { loadSettings, saveSettings, settings } from '/settings.js';
+import {
+  SHORTCUT_HELP,
+  resolveShortcut,
+  shouldPreventDefault,
+} from '/shortcuts.js';
 import { joinViaRelay, validRoomId as validRelayRoom } from '/rendezvous.js';
 import {
   GUEST,
@@ -690,6 +695,88 @@ function restoreQuality() {
 }
 
 
+
+/* ----------------------------------------------------------- shortcuts */
+
+/**
+ * The keys people already reach for.
+ *
+ * Play, pause and seeking are shared, so pressing space pauses it for your
+ * friend too - which the help overlay says, because it is worth knowing
+ * before you press it. Mute and fullscreen are local.
+ */
+function wireShortcuts() {
+  document.addEventListener('keydown', (event) => {
+    const resolved = resolveShortcut(event);
+    if (!resolved) return;
+
+    if (shouldPreventDefault(resolved)) event.preventDefault();
+
+    switch (resolved.action) {
+      case 'toggle':
+        cmdToggle();
+        return;
+
+      case 'seek': {
+        if (!playerReady || !state.video_id) return;
+        cmdSeekTo(player.getCurrentTime() + resolved.seconds);
+        return;
+      }
+
+      case 'mute': {
+        if (!playerReady) return;
+        // Local only: volume is each person's own business.
+        if (player.isMuted()) player.unMute();
+        else player.mute();
+        flash(player.isMuted() ? 'Muted (only for you)' : 'Unmuted');
+        return;
+      }
+
+      case 'fullscreen': {
+        const stage = $('shared-wrap')?.hidden === false ? $('shared-video') : $('player');
+        if (!stage) return;
+
+        if (document.fullscreenElement) document.exitFullscreen();
+        else stage.requestFullscreen?.().catch(() => flash('Fullscreen was refused.'));
+        return;
+      }
+
+      case 'chat':
+        $('chat-input')?.focus();
+        return;
+
+      case 'help':
+        toggleShortcutHelp();
+        return;
+
+      default:
+    }
+  });
+}
+
+/** Show or hide the list of shortcuts. */
+function toggleShortcutHelp() {
+  const panel = $('shortcut-help');
+  if (!panel) return;
+
+  if (!panel.dataset.filled) {
+    panel.dataset.filled = '1';
+    const list = document.createElement('dl');
+
+    for (const { keys, does } of SHORTCUT_HELP) {
+      const dt = document.createElement('dt');
+      dt.textContent = keys;
+      const dd = document.createElement('dd');
+      dd.textContent = does;
+      list.append(dt, dd);
+    }
+
+    panel.append(list);
+  }
+
+  panel.hidden = !panel.hidden;
+}
+
 /* ------------------------------------------------------------ rendezvous */
 
 /**
@@ -773,7 +860,14 @@ async function makeRelayPeer(peerId, polite, isAuthority) {
       setRelayStatus('Connected.');
     });
 
-    dataChannel.addEventListener('close', () => removeSharePeer(pc));
+    dataChannel.addEventListener('close', () => {
+      removeSharePeer(pc);
+      // Forget them, so if they come back under a new id the relay can
+      // introduce us again rather than seeing a connection that is already
+      // there.
+      relaySession?.dropPeer(peerId);
+      setRelayStatus('Your friend dropped out. Waiting for them to come back...');
+    });
   };
 
   if (channel) wire(channel);
@@ -1661,6 +1755,7 @@ wireUpdateCheck();
 wireLocalLink();
 wireRelayUi();
 applySavedSettings();
+wireShortcuts();
 renderPairing();
 restoreQuality();
 connect();

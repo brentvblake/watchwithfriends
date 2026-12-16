@@ -154,6 +154,35 @@ const requiredIds = [
 const missingIds = requiredIds.filter((id) => !indexHtml.includes(`id="${id}"`));
 check(missingIds.length === 0, 'the page has every element the UI needs', missingIds.join(', '));
 
+// Existing is not the same as findable. A misplaced </details> once swallowed
+// the whole screen-sharing panel and the update button into a collapsed
+// section labelled as a connection fallback, and every check above still
+// passed. These controls must not be nested inside a <details>.
+const mustBeVisible = [
+  'share-btn',
+  'share-quality',
+  'check-updates',
+  'relay-room',
+  'relay-go',
+];
+
+const nestingDepth = (html, id) => {
+  const at = html.indexOf(`id="${id}"`);
+  if (at < 0) return -1;
+
+  const before = html.slice(0, at);
+  const opened = (before.match(/<details\b/g) ?? []).length;
+  const closed = (before.match(/<\/details>/g) ?? []).length;
+  return opened - closed;
+};
+
+const buried = mustBeVisible.filter((id) => nestingDepth(indexHtml, id) > 0);
+check(
+  buried.length === 0,
+  'the main controls are not hidden inside a collapsed section',
+  buried.length ? `buried: ${buried.join(', ')}` : '',
+);
+
 // --- 3. Live check: drive a real session ---------------------------------
 const open = (url) =>
   new Promise((resolve, reject) => {

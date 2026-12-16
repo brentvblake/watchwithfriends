@@ -165,8 +165,10 @@ What the current tests do *not* cover, worst first:
   failures are reported - but whether two particular networks can actually be
   punched through is not something a test can answer. Two real machines, two
   real networks.
-- **The YouTube iframe integration.** Needs a real browser; a Playwright test
-  driving two pages would cover the actual feature.
+- **Playing an actual video.** `scripts/browser-test.mjs` now drives real
+  Chrome and covers booting, the module graph, clock convergence and a genuine
+  two-page WebRTC connection, but it stops short of loading a YouTube video and
+  checking both players stay in step, which needs the network.
 - **`sync-client`** has no tests at all.
 - **Reconnection.** The client reconnects on drop; nothing checks it resyncs.
 - The smoke test's live half mirrors `app.js`'s message shape rather than
@@ -203,8 +205,11 @@ What the current tests do *not* cover, worst first:
       WebSocket, to the room in its own page when hosting, or to the host over
       a data channel, and cannot tell which
 - [x] Paste-a-code handshake UI on both sides
-- [ ] **Verify across two real machines on different networks** - the one thing
-      that cannot be tested here. Nothing below this line is proven until it is
+- [x] Verified in real Chrome: two pages connect over real ICE and a real data
+      channel (`scripts/browser-test.mjs`)
+- [ ] **Verify across two real machines on different networks.** Loopback
+      proves the handshake and the code format; it says nothing about whether
+      two home routers can be punched through
 
 ### 4. Screen sharing
 - [x] Linux audio: **share a browser tab**. Tab audio is captured on Windows

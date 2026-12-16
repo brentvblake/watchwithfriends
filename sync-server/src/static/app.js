@@ -113,9 +113,7 @@ let flashTimer = null;
 const serverNow = () => projectServerNow(Date.now(), clockOffset);
 
 function sendPing() {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'ping', client_time: Date.now() }));
-  }
+  send({ type: 'ping', client_time: Date.now() });
 }
 
 function onPong(clientTime, serverTime) {
@@ -982,9 +980,7 @@ function displayName() {
 $('my-name').value = localStorage.getItem(NAME_KEY) || '';
 $('my-name').addEventListener('change', () => {
   localStorage.setItem(NAME_KEY, $('my-name').value.trim());
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    send({ type: 'join', name: displayName() });
-  }
+  send({ type: 'join', name: displayName() });
 });
 
 $('load-form').addEventListener('submit', (e) => {

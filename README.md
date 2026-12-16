@@ -124,6 +124,15 @@ specification, so a disagreement is a bug in the port. Needs a running server:
 
     node scripts/conformance.mjs http://127.0.0.1:8080
 
+**Real browser** - drives headless Chrome over the DevTools Protocol: no
+Playwright, no downloads, just the browser already installed. Checks the things
+only a browser can answer - that the page boots without a console error, that
+the modules load and run, that the clock converges, and that two pages really
+do connect over WebRTC and see each other. Needs a running server and Chrome or
+Chromium on `PATH`:
+
+    node scripts/browser-test.mjs http://127.0.0.1:8080
+
 See [ROADMAP.md](ROADMAP.md) for what is not yet covered, and for the
 screen-sharing plan.
 

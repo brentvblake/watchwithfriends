@@ -299,3 +299,70 @@ test('an unknown running version never claims an update', async () => {
 
   assert.equal(result.update, false);
 });
+
+/* ------------------------------------------- the cache after an update */
+
+test('a cached release is re-judged against the version now running', async () => {
+  // The bug: a stored "v0.1.16 is available" was replayed to someone who had
+  // since updated to 0.1.17, and the bar claimed an update that did not
+  // exist. The release is cached; the verdict never is.
+  const storage = fakeStorage();
+  const fetchJson = async () => release('v0.1.16', [asset(WINDOWS_ASSET, WINDOWS_URL)]);
+
+  const whenOld = await checkForUpdate({
+    repo: 'r/r',
+    current: '0.1.15',
+    assetName: WINDOWS_ASSET,
+    storage,
+    fetchJson,
+  });
+  assert.equal(whenOld.update, true, 'an update was genuinely available then');
+
+  // Now running the newer build, with the cache still warm.
+  const whenNew = await checkForUpdate({
+    repo: 'r/r',
+    current: '0.1.17',
+    assetName: WINDOWS_ASSET,
+    storage,
+    fetchJson,
+  });
+
+  assert.equal(whenNew.update, false, 'it must not claim an update that has been applied');
+});
+
+test('a cache written by an older build is discarded, not trusted', async () => {
+  // Older versions stored the verdict under this key.
+  const storage = fakeStorage({
+    [CACHE_KEY]: JSON.stringify({ at: Date.now(), result: { update: true, version: 'v9.9.9' } }),
+  });
+
+  const result = await checkForUpdate({
+    repo: 'r/r',
+    current: '0.1.17',
+    assetName: WINDOWS_ASSET,
+    storage,
+    fetchJson: async () => release('v0.1.17', [asset(WINDOWS_ASSET, WINDOWS_URL)]),
+  });
+
+  assert.equal(result.update, false);
+});
+
+test('the cache still spares the network a request', async () => {
+  const storage = fakeStorage();
+  let calls = 0;
+  const options = {
+    repo: 'r/r',
+    current: '0.1.1',
+    assetName: WINDOWS_ASSET,
+    storage,
+    fetchJson: async () => {
+      calls += 1;
+      return release('v0.2.0', [asset(WINDOWS_ASSET, WINDOWS_URL)]);
+    },
+  };
+
+  await checkForUpdate(options);
+  await checkForUpdate(options);
+
+  assert.equal(calls, 1);
+});

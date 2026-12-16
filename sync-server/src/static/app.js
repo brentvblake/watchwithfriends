@@ -706,6 +706,39 @@ function restoreQuality() {
 
 
 
+
+/* ------------------------------------------------------------ heartbeat */
+
+/**
+ * Tell the program this page is still open.
+ *
+ * On Windows a release build has no console, so there is no window to close
+ * and closing the browser used to leave the program running - a new copy
+ * every launch. This is how it knows to stop.
+ *
+ * Sent over plain HTTP rather than the transport, because once a
+ * peer-to-peer room is joined the page no longer has a socket to this
+ * server at all.
+ */
+const HEARTBEAT_MS = 10_000;
+
+function keepAlive() {
+  const beat = () => {
+    fetch('/alive', { method: 'POST', keepalive: true }).catch(() => {
+      // The program has gone. Nothing to do: the page is already useless.
+    });
+  };
+
+  beat();
+  setInterval(beat, HEARTBEAT_MS);
+
+  // `pagehide` fires where `unload` is unreliable, and `sendBeacon` is the
+  // only thing a browser promises to deliver from a closing page.
+  window.addEventListener('pagehide', () => {
+    navigator.sendBeacon?.('/goodbye');
+  });
+}
+
 /* ----------------------------------------------------------------- log */
 
 /**
@@ -1245,7 +1278,14 @@ async function announceUpdates({ force = false } = {}) {
     force,
   });
 
-  if (!result.update) return result;
+  // Hide a bar left over from a check made before the update was applied.
+  // Without this, pressing "Check for updates" could say you are up to date
+  // while the bar above still claimed otherwise.
+  if (!result.update) {
+    const bar = $('update-bar');
+    if (bar) bar.hidden = true;
+    return result;
+  }
 
   const bar = $('update-bar');
   const text = $('update-text');
@@ -1896,6 +1936,7 @@ setInterval(() => {
 }, 1000);
 
 captureDiagnostics();
+keepAlive();
 log.info('app', 'started');
 loadYouTubeApi();
 wireP2pUi();

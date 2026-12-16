@@ -125,7 +125,11 @@ async fn run() -> anyhow::Result<()> {
         sync_server::update::clean_up_backup(&path);
     }
 
-    let app = app();
+    // Built from a state we keep a handle on, so the shutdown watcher can see
+    // whether anybody still has the app open.
+    let state = sync_server::AppState::default();
+    let liveness = state.liveness.clone();
+    let app = sync_server::app_with_state(state);
 
     let listener = match args.port {
         // An explicit --port is an instruction, not a hint: fail loudly rather
@@ -143,8 +147,12 @@ async fn run() -> anyhow::Result<()> {
     }
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+        .with_graceful_shutdown(async move {
+            // Whichever comes first: an interrupt, or nobody using it.
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => info!("interrupted"),
+                reason = wait_until_unused(liveness) => info!("stopping: {reason}"),
+            }
         })
         .await?;
 
@@ -192,6 +200,19 @@ async fn bind_first_free(
     }
 
     anyhow::bail!("every port from {start} to {last} is already in use")
+}
+
+/// Wait until nobody has the app open any more.
+///
+/// Without this the program runs for ever on Windows, where a release build
+/// has no console to close - so every launch left another copy behind.
+async fn wait_until_unused(liveness: sync_server::liveness::Liveness) -> &'static str {
+    loop {
+        tokio::time::sleep(sync_server::liveness::CHECK_EVERY).await;
+        if let Some(reason) = liveness.verdict() {
+            return reason;
+        }
+    }
 }
 
 /// Browsers that understand `--app=`, most likely first.
@@ -320,7 +341,11 @@ fn print_share_banner(port: u16, opening: bool) {
         println!("  Watch Party is running. Open the address below to use it.");
     }
     println!();
-    println!("  Leave this window open while you watch. Closing it stops the app.");
+    if cfg!(target_os = "windows") {
+        println!("  Close the Watch Party window when you are done and it will stop.");
+    } else {
+        println!("  Leave this window open while you watch. Closing it stops the app.");
+    }
     println!();
     println!("  If you are all on the same network, friends can use this link:");
     println!();

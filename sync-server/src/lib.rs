@@ -2,6 +2,7 @@
 //! instead of a copy of it.
 
 pub mod protocol;
+pub mod liveness;
 pub mod room;
 pub mod settings;
 pub mod update;
@@ -85,12 +86,16 @@ pub const MAX_ROOM_ID_LEN: usize = 32;
 #[derive(Clone)]
 pub struct AppState {
     pub rooms: Arc<RoomManager>,
+
+    /// Whether anybody still has the app open. See `liveness`.
+    pub liveness: crate::liveness::Liveness,
 }
 
 impl Default for AppState {
     fn default() -> Self {
         Self {
             rooms: Arc::new(RoomManager::new()),
+            liveness: crate::liveness::Liveness::new(),
         }
     }
 }
@@ -124,6 +129,8 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/icon.png", get(icon_png))
         .route("/icon-on-light.png", get(icon_on_light_png))
         .route("/healthz", get(healthz))
+        .route("/alive", axum::routing::post(alive))
+        .route("/goodbye", axum::routing::post(goodbye))
         .route("/version", get(version))
         .route(
             "/settings",
@@ -232,6 +239,22 @@ fn asset_response(body: &'static str, content_type: &'static str) -> Response {
 }
 
 async fn healthz() -> &'static str {
+    "ok"
+}
+
+/// A page saying it is still open.
+///
+/// Sent a few times a minute, whichever transport the page is using - once a
+/// peer-to-peer room is joined the page closes its WebSocket to this server,
+/// so counting sockets would have shut the program down mid-session.
+async fn alive(State(state): State<AppState>) -> &'static str {
+    state.liveness.touch();
+    "ok"
+}
+
+/// A page saying it is closing, so there is no need to wait out the timeout.
+async fn goodbye(State(state): State<AppState>) -> &'static str {
+    state.liveness.farewell();
     "ok"
 }
 

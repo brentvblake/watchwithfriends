@@ -126,24 +126,33 @@ export async function checkForUpdate(options) {
     force = false,
   } = options;
 
-  // A check the person asked for must not be answered from a six-hour-old
-  // cache: pressing a button and being told a stale answer is worse than
-  // waiting for the request.
-  const cached = force ? null : readCache(storage, now);
-  if (cached) return cached;
+  // What is cached is the latest release, never the verdict.
+  //
+  // Caching the verdict was wrong: after updating, a stored "v0.1.16 is
+  // available" was replayed to someone already running v0.1.17, and the bar
+  // claimed an update that did not exist. The comparison is cheap, so it is
+  // redone against the version actually running every time.
+  //
+  // A check the person asked for skips the cache entirely: pressing a button
+  // and being told a six-hour-old answer is worse than waiting.
+  let release = force ? null : readCache(storage, now);
 
-  let payload;
-  try {
-    payload = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`);
-  } catch (err) {
-    // Being offline, or rate limited, is not worth telling anybody about.
-    return { update: false, reason: `could not reach GitHub: ${err.message}` };
+  if (!release) {
+    let payload;
+    try {
+      payload = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`);
+    } catch (err) {
+      // Being offline, or rate limited, is not worth telling anybody about.
+      return { update: false, reason: `could not reach GitHub: ${err.message}` };
+    }
+
+    release = readRelease(payload, assetName);
+    if (!release) return { update: false, reason: 'no usable release found' };
+
+    writeCache(storage, now, release);
   }
 
-  const release = readRelease(payload, assetName);
-  if (!release) return { update: false, reason: 'no usable release found' };
-
-  const result = isNewer(release.version, current)
+  return isNewer(release.version, current)
     ? {
         update: true,
         version: release.version,
@@ -151,9 +160,6 @@ export async function checkForUpdate(options) {
         releaseUrl: `https://github.com/${repo}/releases/latest`,
       }
     : { update: false, version: release.version };
-
-  writeCache(storage, now, result);
-  return result;
 }
 
 async function defaultFetchJson(url) {
@@ -172,15 +178,18 @@ function readCache(storage, now) {
     const entry = JSON.parse(raw);
     if (typeof entry?.at !== 'number' || now() - entry.at > CACHE_MS) return null;
 
-    return entry.result;
+    // Only a release with a version is usable; anything else is discarded
+    // rather than trusted, including entries written by an older build that
+    // cached a verdict here instead.
+    return parseVersion(entry.release?.version) ? entry.release : null;
   } catch {
     return null;
   }
 }
 
-function writeCache(storage, now, result) {
+function writeCache(storage, now, release) {
   try {
-    storage?.setItem(CACHE_KEY, JSON.stringify({ at: now(), result }));
+    storage?.setItem(CACHE_KEY, JSON.stringify({ at: now(), release }));
   } catch {
     // Private browsing refuses storage; checking again next launch is fine.
   }

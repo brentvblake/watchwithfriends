@@ -77,9 +77,7 @@ fn main() -> Result<()> {
         .with_devtools(args.devtools);
 
     // Keep the webview alive for the lifetime of the event loop.
-    let _webview = builder
-        .build(&window)
-        .context("could not create the webview")?;
+    let _webview = builder.build().context("could not create the webview")?;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;

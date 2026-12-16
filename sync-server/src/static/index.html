@@ -119,8 +119,8 @@
           <div class="p2p">
             <h2>Watch without a server</h2>
             <p class="p2p-hint">
-              Connect straight to a friend. No port forwarding, nothing hosted -
-              but you each paste a code once to get started.
+              Open a room by name and your friend opens the same one. Video goes
+              straight between your machines - nothing is hosted or stored.
             </p>
 
             <label class="friend-label" for="relay-room">Room name</label>
@@ -133,18 +133,22 @@
               autocomplete="off"
             />
 
-            <label class="friend-label" for="relay-url">Relay address</label>
-            <input
-              id="relay-url"
-              class="name"
-              type="text"
-              placeholder="https://watch-party-relay.you.workers.dev"
-              autocomplete="off"
-            />
-
             <div class="p2p-actions">
               <button class="btn primary" id="relay-go" type="button">Open room</button>
             </div>
+
+            <details class="fallback" id="relay-advanced" hidden>
+              <summary>Relay settings</summary>
+              <p class="update-note" id="relay-builtin"></p>
+              <label class="friend-label" for="relay-url">Use a different relay</label>
+              <input
+                id="relay-url"
+                class="name"
+                type="text"
+                placeholder="https://watch-party-relay.you.workers.dev"
+                autocomplete="off"
+              />
+            </details>
             <p class="p2p-status" id="relay-status"></p>
 
             <details class="fallback">

@@ -203,23 +203,32 @@ Useful endpoints:
 
 ## Rooms you can just open
 
-Deploy the little relay in [`relay/worker/`](relay/worker/) once - free, one
-command - and then a room is a name you both type. No codes, nothing to
-configure, and it works from any network.
+**Your friends do nothing.** They download the app, type a room name, and press
+**Open room**. One person - whoever maintains the build - deploys a relay once,
+and every copy of the app carries its address.
 
-    cd relay/worker && npx wrangler deploy
+### The one-time setup, for whoever publishes releases
 
-Paste the URL it prints into the app's **Relay address** box, pick a **Room
-name**, and press **Open room**. Your friend does the same. Whoever is there
-first owns the playback timeline; everyone else joins it.
+    cd relay/worker
+    npx wrangler login      # a browser sign-in, once
+    npx wrangler deploy
 
-The relay carries only the WebRTC handshake - a few kilobytes per session.
-**Video and audio never pass through it**, and it stores nothing, so a saved
-room is just a name you both remember. See
-[relay/worker/README.md](relay/worker/README.md).
+It prints a URL. Put that in the repository under **Settings -> Secrets and
+variables -> Actions -> Variables** as `WATCH_PARTY_RELAY`, and every release
+built after that has it baked in. Building by hand:
 
-If you would rather not deploy anything, the code exchange is still there
-under "No relay? Connect with a code instead".
+    WATCH_PARTY_RELAY=https://watch-party-relay.you.workers.dev \
+      cargo build -p sync-server --release
+
+Without it the app still works; it asks for an address, and the code exchange
+is there as a fallback.
+
+### What the relay does
+
+It carries only the WebRTC handshake - a few kilobytes per session. **Video
+and audio never pass through it**, and it stores nothing, so a saved room is
+just a name you both remember. Whoever is in a room first owns the playback
+timeline. See [relay/worker/README.md](relay/worker/README.md).
 
 ## Watching with the same person often
 

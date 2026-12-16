@@ -49,6 +49,15 @@ pub const ICON_PNG: &[u8] = include_bytes!("static/icon.png");
 /// account means changing this.
 pub const REPO: &str = "brentvblake/watchwithfriends";
 
+/// The signalling relay this build ships with, baked in at compile time.
+///
+/// Set `WATCH_PARTY_RELAY` when building and every copy of the app carries it,
+/// so only the person who deployed the relay ever types its address. Friends
+/// download the app and type a room name - nothing else.
+///
+/// Unset, the app falls back to asking, and to the code exchange.
+pub const DEFAULT_RELAY: Option<&str> = option_env!("WATCH_PARTY_RELAY");
+
 /// Longest display name we keep; longer ones are truncated.
 pub const MAX_NAME_LEN: usize = 24;
 
@@ -246,6 +255,8 @@ async fn version() -> Json<serde_json::Value> {
         // as such, because a `localhost` link - which is what the invite
         // button used to copy - is no use to anyone but yourself.
         "lan_ip": lan_ip().map(|ip| ip.to_string()),
+        // Baked in at build time, so friends never have to type it.
+        "relay": DEFAULT_RELAY,
     }))
 }
 

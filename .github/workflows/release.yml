@@ -83,7 +83,12 @@ jobs:
       - name: Test the sync maths and room state
         run: node --test "sync-server/src/static/*.test.mjs"
 
+      # Baking the relay in is what makes it one person's job to deploy one:
+      # friends download the app and type a room name, never an address.
+      # Set it under Settings -> Secrets and variables -> Actions -> Variables.
       - name: Build
+        env:
+          WATCH_PARTY_RELAY: ${{ vars.WATCH_PARTY_RELAY }}
         run: cargo build -p sync-server --release --target ${{ matrix.target }}
 
       - name: Name it something a person can recognise

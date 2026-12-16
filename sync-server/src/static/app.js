@@ -703,8 +703,18 @@ const RELAY_ROOM_KEY = 'watchparty:relay-room';
 
 let relaySession = null;
 
+/**
+ * Where to find the relay.
+ *
+ * In order: what this person typed, what they typed last time, and the one
+ * built into the app. The last is the normal case - whoever deployed the
+ * relay built it in, so nobody else ever sees an address at all.
+ */
 function relayAddress() {
-  return ($('relay-url')?.value ?? '').trim();
+  const typed = ($('relay-url')?.value ?? '').trim();
+  if (typed) return typed;
+
+  return localStorage.getItem(RELAY_KEY) || buildInfo?.relay || '';
 }
 
 function setRelayStatus(text) {
@@ -798,7 +808,8 @@ async function openRelayRoom() {
     return;
   }
 
-  localStorage.setItem(RELAY_KEY, relay);
+  // Only worth storing an address that is not the built-in one.
+  if (relay !== buildInfo?.relay) localStorage.setItem(RELAY_KEY, relay);
   localStorage.setItem(RELAY_ROOM_KEY, room);
 
   relaySession?.close();
@@ -829,14 +840,34 @@ async function openRelayRoom() {
   }
 }
 
-function wireRelayUi() {
+async function wireRelayUi() {
   const url = $('relay-url');
   const room = $('relay-room');
   const go = $('relay-go');
+  const advanced = $('relay-advanced');
 
-  if (url) url.value = localStorage.getItem(RELAY_KEY) ?? '';
+  const build = await loadBuildInfo();
+  const saved = localStorage.getItem(RELAY_KEY);
+
+  if (url) url.value = saved ?? '';
   if (room) room.value = localStorage.getItem(RELAY_ROOM_KEY) ?? roomId;
   if (go) go.addEventListener('click', () => openRelayRoom());
+
+  // With a relay built in there is nothing to configure, so the address is
+  // tucked away rather than presented as something to fill in.
+  if (advanced) {
+    if (build?.relay) {
+      advanced.hidden = false;
+      const note = $('relay-builtin');
+      if (note) note.textContent = `Using ${build.relay}`;
+    } else {
+      advanced.hidden = true;
+      if (url) url.closest('.relay-override')?.removeAttribute('hidden');
+      setRelayStatus(
+        'No relay is built into this copy. Deploy one (see the README) or use a code below.',
+      );
+    }
+  }
 }
 
 /* ------------------------------------------------- connection code ui */

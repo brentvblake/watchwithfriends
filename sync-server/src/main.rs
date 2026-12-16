@@ -14,8 +14,8 @@ use axum::{
     Router,
 };
 use clap::Parser;
+use futures_util::{SinkExt, StreamExt};
 use tokio::sync::broadcast;
-use tokio_stream::StreamExt;
 use tracing::{info, warn};
 use uuid::Uuid;
 

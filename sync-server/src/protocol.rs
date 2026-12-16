@@ -27,7 +27,7 @@ pub enum ClientMessage {
 }
 
 /// A change to the shared playback state.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Command {
     /// Swap in a different video, rewound to zero.

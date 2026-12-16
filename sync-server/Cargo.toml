@@ -8,7 +8,7 @@ description = "Synchronised YouTube watch-party server"
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }
 tokio = { workspace = true }
-tokio-stream = "0.1"
+futures-util = "0.3"
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

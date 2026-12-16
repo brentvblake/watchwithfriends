@@ -69,15 +69,10 @@ fn main() -> Result<()> {
         .build(&event_loop)
         .context("could not create the window")?;
 
-    // Each platform needs its own constructor.
-    #[cfg(target_os = "windows")]
-    let builder = WebViewBuilder::new_windows().context("WebView2 is not available")?;
-
-    #[cfg(target_os = "linux")]
-    let builder = WebViewBuilder::new_linux().context("WebKitGTK is not available")?;
-
-    #[cfg(target_os = "macos")]
-    let builder = WebViewBuilder::new_macos().context("WKWebView is not available")?;
+    // wry exposes a single cross-platform constructor; the backend (WebView2,
+    // WebKitGTK or WKWebView) is selected at compile time from the crate's
+    // features.
+    let builder = WebViewBuilder::new(&window);
 
     let builder = builder
         .with_url(&url)
@@ -95,6 +90,7 @@ fn main() -> Result<()> {
         if let Event::WindowEvent {
             window_id,
             event: WindowEvent::CloseRequested,
+            ..
         } = event
         {
             if window_id == window.id() {
@@ -102,6 +98,4 @@ fn main() -> Result<()> {
             }
         }
     });
-
-    Ok(())
 }

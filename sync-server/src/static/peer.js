@@ -94,6 +94,11 @@ export function createConnection(options = {}) {
  */
 export async function createOffer(options = {}) {
   const pc = createConnection(options);
+
+  // Handed over before gathering starts. Anything watching candidates has to
+  // be attached now: by the time this function returns, gathering is already
+  // finished and every `icecandidate` event has been and gone.
+  options.onConnection?.(pc);
   const channel = pc.createDataChannel(CHANNEL_LABEL, {
     // Playback commands must arrive, and in order: an out-of-order pause
     // after a play would leave the room in the wrong state.
@@ -128,6 +133,7 @@ export async function createOffer(options = {}) {
  */
 export async function acceptOffer(offer, options = {}) {
   const pc = createConnection(options);
+  options.onConnection?.(pc);
 
   if (options.onChannel) {
     pc.addEventListener('datachannel', (event) => options.onChannel(event.channel));

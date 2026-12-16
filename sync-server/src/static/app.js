@@ -948,9 +948,15 @@ function setRelayStatus(text) {
  * renegotiate at once.
  */
 async function makeRelayPeer(peerId, polite, isAuthority) {
+  const label = polite ? 'peer (answering)' : 'peer (offering)';
+
   const { pc, channel, signal } = polite
-    ? { pc: createConnection(), channel: null, signal: null }
-    : await createOffer();
+    ? (() => {
+        const fresh = createConnection();
+        watchForDiagnostics(fresh, label);
+        return { pc: fresh, channel: null, signal: null };
+      })()
+    : await createOffer({ onConnection: (fresh) => watchForDiagnostics(fresh, label) });
 
   // Answering side: the channel arrives from the far end.
   const wire = (dataChannel) => {
@@ -1000,7 +1006,6 @@ async function makeRelayPeer(peerId, polite, isAuthority) {
   if (channel) wire(channel);
   else pc.addEventListener('datachannel', (event) => wire(event.channel));
 
-  watchForDiagnostics(pc, polite ? 'peer (answering)' : 'peer (offering)');
   onRemoteStream(pc, (stream) => showSharedScreen(stream));
   watchConnection(pc, ({ text, fatal }) => {
     setRelayStatus(text);
@@ -1480,16 +1485,29 @@ async function startSharing() {
     ].filter(Boolean);
 
     setShareStatus([`Sharing at up to ${preset.label}.`, ...notes].join(' '));
+    log.info('share', `sharing at up to ${preset.label} with ${sharePeers.length} peer(s)`);
 
     // Stop tidily when the person uses the browser's own "stop sharing".
-    track.addEventListener('ended', () => stopSharing());
+    // `track` is read from the stream here rather than inherited from the
+    // single-peer version of this function, which is what it used to be -
+    // removing that declaration left this line referring to nothing, and
+    // every share threw a ReferenceError right after the tracks were added.
+    for (const videoTrack of shareStream.getVideoTracks()) {
+      videoTrack.addEventListener('ended', () => stopSharing());
+    }
 
     $('share-btn').textContent = 'Stop sharing';
     startShareStats();
   } catch (err) {
-    const message = err instanceof CaptureError ? err.message : `Screen sharing failed: ${err.message}`;
-    setShareStatus(message);
+    const message =
+      err instanceof CaptureError ? err.message : `Screen sharing failed: ${err.message}`;
+
+    // Tidy up first: `stopSharing` sets its own status, and doing it the
+    // other way round overwrote the reason with "Not sharing." - which is
+    // exactly how this failure managed to hide for so long.
+    log.error('share', `${message}${err?.stack ? ` | ${err.stack.split('\n')[1] ?? ''}` : ''}`);
     stopSharing();
+    setShareStatus(message);
   }
 }
 
@@ -1626,11 +1644,12 @@ async function startHosting() {
       useTransport(new LocalTransport(roomServer), 'hosting');
     }
 
-    const { pc, channel, signal, iceComplete } = await createOffer();
+    const { pc, channel, signal, iceComplete } = await createOffer({
+      onConnection: (fresh) => watchForDiagnostics(fresh, 'peer (code, offering)'),
+    });
 
     // A guest is only in the room once its channel is live.
     const guestId = `guest-${(hostConnections += 1)}`;
-    watchForDiagnostics(pc, 'peer (code, offering)');
     addSharePeer(pc);
 
     // Anyone connected may share, so the host has to be able to receive too.
@@ -1705,8 +1724,8 @@ async function startJoining() {
     setP2pStatus('Working out how to reach them...');
 
     const { pc, signal, iceComplete } = await acceptOffer(offer, {
+      onConnection: (fresh) => watchForDiagnostics(fresh, 'peer (code, answering)'),
       onChannel: (channel) => {
-        watchForDiagnostics(pc, 'peer (code, answering)');
         const negotiator = createNegotiator(pc, {
           send: (msg) => channel.send(JSON.stringify(msg)),
           // The guest gives way if both sides ever offer at once.

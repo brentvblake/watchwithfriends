@@ -345,13 +345,41 @@ try {
     check(await shareEnabled(pageA), 'the first person may share');
     check(await shareEnabled(pageB), 'the SECOND person may share too');
 
+    // The receiver's panel appearing is not enough: the track can arrive and
+    // then die, which looks exactly like this and is what a real session hit.
+    const shareStatus = (session) =>
+      evaluate(session, `document.getElementById('share-status').textContent`);
+
+    await share(pageA);
+    await sleep(6000);
+
+    const sharerSays = await shareStatus(pageA);
+    check(
+      /Sharing at/.test(sharerSays),
+      'the sharer reports that it is sharing',
+      `it says: ${JSON.stringify(sharerSays)}`,
+    );
+
     try {
-      await share(pageA);
       await sawShare(pageB);
-      check(true, 'a screen the first person shares reaches the second');
+      check(true, 'the shared screen reaches the second person');
     } catch (err) {
-      check(false, 'a screen the first person shares reaches the second', err.message);
+      check(false, 'the shared screen reaches the second person', err.message);
     }
+
+    // And that it is actually showing something, rather than a dead element.
+    const frames = await evaluate(
+      pageB,
+      `(() => {
+         const v = document.getElementById('shared-video');
+         return { w: v.videoWidth, h: v.videoHeight, paused: v.paused, ready: v.readyState };
+       })()`,
+    );
+    check(
+      frames.w > 0 && frames.h > 0,
+      `the shared video actually has picture (${frames.w}x${frames.h})`,
+      JSON.stringify(frames),
+    );
   }
 
   for (const [, record] of sessions) {

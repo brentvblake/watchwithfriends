@@ -149,7 +149,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, room_id: String) {
     let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<ServerMessage>(16);
 
     // Outgoing: everything the room broadcasts, plus anything sent to us directly.
-    let send_task = tokio::spawn(async move {
+    let mut send_task = tokio::spawn(async move {
         loop {
             let msg = tokio::select! {
                 direct = direct_rx.recv() => match direct {
@@ -178,7 +178,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, room_id: String) {
     // Incoming: commands, chat and clock probes.
     let room_in = room.clone();
     let peer_in = peer_id.clone();
-    let recv_task = tokio::spawn(async move {
+    let mut recv_task = tokio::spawn(async move {
         let mut joined = false;
 
         while let Some(frame) = stream.next().await {

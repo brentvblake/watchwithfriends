@@ -28,6 +28,11 @@ reqwest = { version = "0.12", default-features = false, features = [
 sha2 = "0.10"
 url = "2"
 
+# Windows only: embedding the program icon as a resource, which is the only
+# way a .exe can have one.
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 tokio-tungstenite = "0.24"
 futures-util = "0.3"

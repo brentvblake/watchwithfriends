@@ -16,6 +16,7 @@ REPO="brentvblake/watchwithfriends"
 ASSET="watch-party-linux"
 TARGET="${HOME}/.local/bin"
 DESKTOP="${HOME}/.local/share/applications"
+ICONS="${HOME}/.local/share/icons/hicolor/128x128/apps"
 
 say()  { printf '  %s\n' "$1"; }
 die()  { printf '\n  %s\n\n' "$1" >&2; exit 1; }
@@ -36,7 +37,7 @@ url=$(printf '%s' "$release" | grep -oP '"browser_download_url":\s*"\K[^"]*'"${A
 sum_url="${url}.sha256"
 [ -n "$url" ] || die "That release has no ${ASSET}."
 
-mkdir -p "$TARGET" "$DESKTOP"
+mkdir -p "$TARGET" "$DESKTOP" "$ICONS"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -55,17 +56,31 @@ say "Checksum matches"
 
 install -m 755 "${tmp}/${ASSET}" "${TARGET}/watch-party"
 
+# The icon lives inside the binary, so ask it for a copy rather than
+# downloading a second one that could drift out of step with the build.
+"${TARGET}/watch-party" --export-icon "${ICONS}/watch-party.png" >/dev/null 2>&1 \
+  || say "Note: this build cannot export its icon, so the menu entry will have none."
+
 cat > "${DESKTOP}/watch-party.desktop" <<DESKTOP_ENTRY
 [Desktop Entry]
 Type=Application
 Name=Watch Party
 Comment=Watch videos together, in sync
 Exec=${TARGET}/watch-party
+Icon=watch-party
 Terminal=false
 Categories=AudioVideo;Video;Network;
 DESKTOP_ENTRY
 
-say "Added a desktop entry"
+# Some desktops only notice a new icon once the cache is rebuilt.
+command -v gtk-update-icon-cache >/dev/null \
+  && gtk-update-icon-cache -q -t -f "${HOME}/.local/share/icons/hicolor" 2>/dev/null \
+  || true
+
+command -v update-desktop-database >/dev/null \
+  && update-desktop-database -q "$DESKTOP" 2>/dev/null || true
+
+say "Added a desktop entry and icon"
 
 printf '\nInstalled %s to %s/watch-party\n\n' "$version" "$TARGET"
 say "Launch it from your applications menu, or run: watch-party"

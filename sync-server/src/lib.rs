@@ -52,6 +52,13 @@ pub const STYLE_CSS: &str = include_str!("static/style.css");
 pub const ICON_PNG: &[u8] = include_bytes!("static/icon.png");
 pub const ICON_ON_LIGHT_PNG: &[u8] = include_bytes!("static/icon-on-light.png");
 
+/// The program icon, as opposed to the mark used inside the app.
+///
+/// It has a plate behind it, because a desktop menu, a taskbar or a file
+/// listing may be any colour, and a bare white line drawing disappears on
+/// half of them. The same image is embedded in the Windows `.exe`.
+pub const ICON_APP_PNG: &[u8] = include_bytes!("static/icon-app.png");
+
 /// Where this build came from, for the update check. Changing the fork or the
 /// account means changing this.
 pub const REPO: &str = "brentvblake/watchwithfriends";

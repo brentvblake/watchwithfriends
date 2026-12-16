@@ -9,6 +9,7 @@
 // start - is also written to a log file. See `log_path`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use anyhow::Context as _;
 use clap::Parser;
 use tracing::info;
 
@@ -45,6 +46,14 @@ struct Args {
     /// Open an ordinary browser tab instead of an app window.
     #[arg(long)]
     tab: bool,
+
+    /// Write the program icon to a file and exit.
+    ///
+    /// Linux desktop entries point at an icon on disk, and the icon lives
+    /// inside this binary, so the installer asks for it rather than
+    /// downloading a second copy that could drift out of step.
+    #[arg(long, value_name = "PATH")]
+    export_icon: Option<std::path::PathBuf>,
 }
 
 /// Where a fatal error is recorded when there is no console to print it to.
@@ -96,6 +105,18 @@ async fn run() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
+
+    if let Some(path) = args.export_icon.as_deref() {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("could not create {}", parent.display()))?;
+        }
+        std::fs::write(path, sync_server::ICON_APP_PNG)
+            .with_context(|| format!("could not write {}", path.display()))?;
+
+        println!("{}", path.display());
+        return Ok(());
+    }
 
     // An update leaves the previous binary beside this one, because Windows
     // keeps it mapped while the old process is running. By now that process

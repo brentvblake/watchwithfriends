@@ -201,6 +201,26 @@ Useful endpoints:
 - **Clock sync accuracy** is roughly half your round-trip time, typically
   10-50ms on a LAN.
 
+## Rooms you can just open
+
+Deploy the little relay in [`relay/worker/`](relay/worker/) once - free, one
+command - and then a room is a name you both type. No codes, nothing to
+configure, and it works from any network.
+
+    cd relay/worker && npx wrangler deploy
+
+Paste the URL it prints into the app's **Relay address** box, pick a **Room
+name**, and press **Open room**. Your friend does the same. Whoever is there
+first owns the playback timeline; everyone else joins it.
+
+The relay carries only the WebRTC handshake - a few kilobytes per session.
+**Video and audio never pass through it**, and it stores nothing, so a saved
+room is just a name you both remember. See
+[relay/worker/README.md](relay/worker/README.md).
+
+If you would rather not deploy anything, the code exchange is still there
+under "No relay? Connect with a code instead".
+
 ## Watching with the same person often
 
 The app remembers who you last watched with, the room, your name and your

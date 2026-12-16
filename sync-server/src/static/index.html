@@ -123,6 +123,33 @@
               but you each paste a code once to get started.
             </p>
 
+            <label class="friend-label" for="relay-room">Room name</label>
+            <input
+              id="relay-room"
+              class="name"
+              type="text"
+              maxlength="64"
+              placeholder="friday-night"
+              autocomplete="off"
+            />
+
+            <label class="friend-label" for="relay-url">Relay address</label>
+            <input
+              id="relay-url"
+              class="name"
+              type="text"
+              placeholder="https://watch-party-relay.you.workers.dev"
+              autocomplete="off"
+            />
+
+            <div class="p2p-actions">
+              <button class="btn primary" id="relay-go" type="button">Open room</button>
+            </div>
+            <p class="p2p-status" id="relay-status"></p>
+
+            <details class="fallback">
+              <summary>No relay? Connect with a code instead</summary>
+
             <div class="p2p-actions" id="pairing-row" hidden>
               <button class="btn primary" id="pairing-go" type="button">Reconnect</button>
               <button class="btn tiny" id="pairing-forget" type="button">Forget</button>
@@ -156,6 +183,8 @@
               </button>
               <span class="update-note" id="check-updates-status"></span>
             </div>
+
+            </details>
 
             <div id="p2p-panel" hidden>
               <p id="p2p-status" class="p2p-status"></p>

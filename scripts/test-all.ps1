@@ -6,7 +6,7 @@ Write-Host '--- syntax ---'
 node scripts/check-syntax.mjs
 
 Write-Host '--- rust ---'
-cargo test -p sync-server
+cargo test --workspace
 
 Write-Host '--- sync maths and room state (node) ---'
 node --test 'sync-server/src/static/*.test.mjs'
@@ -17,3 +17,7 @@ Write-Host '    cargo run -p sync-server --release'
 Write-Host '    node scripts/smoke-test.mjs  http://127.0.0.1:<port>   # browser path'
 Write-Host '    node scripts/conformance.mjs http://127.0.0.1:<port>   # port vs Rust'
 Write-Host '    node scripts/browser-test.mjs http://127.0.0.1:<port>   # real Chrome'
+Write-Host ''
+Write-Host 'And the relay, against a relay of its own:'
+Write-Host '    cargo run -p relay --release'
+Write-Host '    node scripts/relay-test.mjs http://127.0.0.1:9000'

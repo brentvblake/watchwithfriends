@@ -587,3 +587,18 @@ body {
   width: 100%;
   margin-bottom: 0.6rem;
 }
+
+.fallback {
+  margin-top: 0.75rem;
+}
+
+.fallback summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  opacity: 0.7;
+  padding: 0.25rem 0;
+}
+
+.fallback summary:hover {
+  opacity: 1;
+}

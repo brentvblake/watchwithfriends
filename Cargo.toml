@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["sync-server", "sync-client"]
+members = ["sync-server", "sync-client", "relay"]
 
 [workspace.package]
 version = "0.1.7"

@@ -23,6 +23,7 @@ const modules = [
   'negotiation.js',
   'pairing.js',
   'peer.js',
+  'rendezvous.js',
   'room-state.js',
   'screen.js',
   'sync-math.js',

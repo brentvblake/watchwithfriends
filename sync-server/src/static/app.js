@@ -24,8 +24,16 @@ import {
 } from '/sync-math.js';
 
 import { ANSWER, OFFER, decodeSignal, encodeSignal, expectKind } from '/handshake.js';
-import { acceptAnswer, acceptOffer, createOffer, watchConnection } from '/peer.js';
+import {
+  acceptAnswer,
+  acceptOffer,
+  createConnection,
+  createOffer,
+  waitForIceGathering,
+  watchConnection,
+} from '/peer.js';
 import { checkForUpdate } from '/update.js';
+import { joinViaRelay, validRoomId as validRelayRoom } from '/rendezvous.js';
 import {
   GUEST,
   HOST,
@@ -674,6 +682,161 @@ function restoreQuality() {
   if (saved && picker && [...picker.options].some((o) => o.value === saved)) {
     picker.value = saved;
   }
+}
+
+
+/* ------------------------------------------------------------ rendezvous */
+
+/**
+ * Joining by room name, through a relay.
+ *
+ * This is the path that needs no codes. Both people open the same room name
+ * and the relay introduces them; from then on everything goes directly
+ * between the browsers. The relay never sees video, and stores nothing, so
+ * a "saved room" is just a name you both remember.
+ *
+ * Whoever is in the room first owns the playback timeline, which is why the
+ * relay lists peers oldest first.
+ */
+const RELAY_KEY = 'watchparty:relay';
+const RELAY_ROOM_KEY = 'watchparty:relay-room';
+
+let relaySession = null;
+
+function relayAddress() {
+  return ($('relay-url')?.value ?? '').trim();
+}
+
+function setRelayStatus(text) {
+  const node = $('relay-status');
+  if (node) node.textContent = text ?? '';
+}
+
+/**
+ * Build a peer connection for someone the relay introduced us to.
+ *
+ * `polite` comes from who offered: the answering side gives way if both ever
+ * renegotiate at once.
+ */
+async function makeRelayPeer(peerId, polite, isAuthority) {
+  const { pc, channel, signal } = polite
+    ? { pc: createConnection(), channel: null, signal: null }
+    : await createOffer();
+
+  // Answering side: the channel arrives from the far end.
+  const wire = (dataChannel) => {
+    const negotiator = createNegotiator(pc, {
+      send: (msg) => {
+        try {
+          dataChannel.send(JSON.stringify(msg));
+        } catch {
+          /* the channel went away */
+        }
+      },
+      polite,
+      onError: (err) => setRelayStatus(`Could not renegotiate: ${err.message}`),
+    });
+
+    const intercept = (msg) => {
+      if (!isNegotiationMessage(msg)) return false;
+      negotiator.handle(msg);
+      return true;
+    };
+
+    dataChannel.addEventListener('open', () => {
+      addSharePeer(pc);
+
+      if (isAuthority) {
+        // We hold the room, so this peer becomes one of our guests.
+        attachGuestChannel(roomServer, peerId, dataChannel, { intercept });
+      } else {
+        // They hold the room, so this is our connection to it.
+        useTransport(new PeerTransport(dataChannel, { intercept }), 'connected');
+      }
+
+      rememberThisSession(isAuthority ? HOST : GUEST);
+      setRelayStatus('Connected.');
+    });
+
+    dataChannel.addEventListener('close', () => removeSharePeer(pc));
+  };
+
+  if (channel) wire(channel);
+  else pc.addEventListener('datachannel', (event) => wire(event.channel));
+
+  onRemoteStream(pc, (stream) => showSharedScreen(stream));
+  watchConnection(pc, ({ text, fatal }) => {
+    setRelayStatus(text);
+    if (fatal) setConn('connection failed', true);
+  });
+
+  return {
+    pc,
+    makeOffer: async () => signal,
+    acceptOffer: async (offer) => {
+      await pc.setRemoteDescription(offer);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await waitForIceGathering(pc);
+      return pc.localDescription ?? answer;
+    },
+    acceptAnswer: async (answer) => acceptAnswer(pc, answer),
+  };
+}
+
+/** Open a room by name and wait for, or connect to, whoever else is in it. */
+async function openRelayRoom() {
+  const relay = relayAddress();
+  const room = ($('relay-room')?.value ?? '').trim();
+
+  if (!relay) {
+    setRelayStatus('Put your relay address in first - see the README for deploying one.');
+    return;
+  }
+  if (!validRelayRoom(room)) {
+    setRelayStatus('Room names can use letters, numbers, dashes and underscores.');
+    return;
+  }
+
+  localStorage.setItem(RELAY_KEY, relay);
+  localStorage.setItem(RELAY_ROOM_KEY, room);
+
+  relaySession?.close();
+
+  // We take the timeline only if nobody is here yet; the relay tells us.
+  let authority = null;
+
+  try {
+    relaySession = joinViaRelay({
+      relay,
+      room,
+      onStatus: setRelayStatus,
+      onError: (err) => setRelayStatus(err.message),
+      createPeer: async (peerId, polite) => {
+        // The first in the room owns it. `polite` is true when they offered
+        // to us, which means they arrived later, which means we were first.
+        if (authority === null) authority = polite;
+        return makeRelayPeer(peerId, polite, authority);
+      },
+    });
+
+    if (!roomServer) {
+      roomServer = new RoomServer(room);
+      useTransport(new LocalTransport(roomServer), 'in room');
+    }
+  } catch (err) {
+    setRelayStatus(err.message);
+  }
+}
+
+function wireRelayUi() {
+  const url = $('relay-url');
+  const room = $('relay-room');
+  const go = $('relay-go');
+
+  if (url) url.value = localStorage.getItem(RELAY_KEY) ?? '';
+  if (room) room.value = localStorage.getItem(RELAY_ROOM_KEY) ?? roomId;
+  if (go) go.addEventListener('click', () => openRelayRoom());
 }
 
 /* ------------------------------------------------- connection code ui */
@@ -1430,6 +1593,7 @@ setShareAvailable(false);
 announceUpdates();
 wireUpdateCheck();
 wireLocalLink();
+wireRelayUi();
 renderPairing();
 restoreQuality();
 connect();

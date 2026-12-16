@@ -1,0 +1,19 @@
+# Deploy with:  npx wrangler deploy
+#
+# Needs a free Cloudflare account and nothing else. The relay carries only
+# WebRTC handshakes - a few kilobytes per session - so a watch party costs a
+# rounding error against the free allowance.
+
+name = "watch-party-relay"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# Durable Objects with the SQLite backend are available on the free plan.
+# Nothing is written to storage here; the migration just registers the class.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

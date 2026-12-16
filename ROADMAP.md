@@ -325,7 +325,13 @@ both.
 - **No TURN relay.** A pair of networks that cannot be punched through fails,
   and we fix it with a forwarded port if it ever actually happens.
 - **No UPnP.** Fails silently and opens a port to the internet.
-- **No deployed signalling service.** The handshake is copy-paste.
+- **A deployed signalling relay** is now the main path, reversing the earlier
+  decision. Everything else that gives a bookmarkable room - port forwarding,
+  UPnP, a VPN mesh - needs the router touched, and UPnP was measured as
+  refused outright by the FRITZ!Box here (`errorCode 403`). The relay carries
+  only the handshake, never media, stores nothing, and fits a free tier many
+  times over. The copy-paste exchange remains as the fallback for when no
+  relay is configured or reachable.
 
 ## Open questions
 

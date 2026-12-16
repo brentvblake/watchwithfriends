@@ -144,6 +144,10 @@ const requiredIds = [
   'pairing-row',
   'pairing-go',
   'pairing-forget',
+  'relay-room',
+  'relay-url',
+  'relay-go',
+  'relay-status',
 ];
 const missingIds = requiredIds.filter((id) => !indexHtml.includes(`id="${id}"`));
 check(missingIds.length === 0, 'the page has every element the UI needs', missingIds.join(', '));

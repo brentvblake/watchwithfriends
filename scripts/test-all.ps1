@@ -2,6 +2,9 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
+Write-Host '--- syntax ---'
+node scripts/check-syntax.mjs
+
 Write-Host '--- rust ---'
 cargo test -p sync-server
 

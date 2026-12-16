@@ -68,6 +68,10 @@ Linux system dependencies for the native window (WebKitGTK):
     ./scripts/test-all.sh          # Linux
     .\scripts\test-all.ps1         # Windows
 
+**Syntax** (`node scripts/check-syntax.mjs`) - parses every client module.
+`app.js` reaches for the DOM so Node cannot import it, and a syntax error there
+would leave a blank page that no other test would catch.
+
 **Rust** (`cargo test -p sync-server`) - 47 unit tests over the room state
 machine, the host role and the exact JSON the browser client expects, plus 32
 end-to-end tests that start the real server on an ephemeral port and drive it

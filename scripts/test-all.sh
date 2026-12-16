@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo "--- syntax ---"
+node scripts/check-syntax.mjs
+
 echo "--- rust ---"
 cargo test -p sync-server
 

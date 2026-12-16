@@ -25,6 +25,7 @@ const modules = [
   'peer.js',
   'rendezvous.js',
   'settings.js',
+  'latency.js',
   'log.js',
   'shortcuts.js',
   'room-state.js',

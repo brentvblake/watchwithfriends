@@ -131,6 +131,8 @@ const requiredIds = [
   'share-quality',
   'share-status',
   'share-stats',
+  'audio-source',
+  'audio-hint',
   'share-hint',
   'shared-wrap',
   'shared-video',

@@ -123,7 +123,7 @@
               <button class="btn" type="submit">Send</button>
             </form>
           </div>
-          <div class="p2p">
+          <section class="card p2p">
             <h2>Watch without a server</h2>
             <p class="p2p-hint">
               Open a room by name and your friend opens the same one. Video goes
@@ -173,7 +173,9 @@
             </details>
 
 
-            <div class="share">
+            </section>
+
+            <section class="card share">
               <h2>Share your screen</h2>
               <p class="p2p-hint" id="share-hint">
                 Connect to a friend first, then you can share any window.
@@ -183,21 +185,27 @@
                 <button class="btn" id="share-btn" type="button" disabled>
                   Share a window
                 </button>
-                <select id="share-quality" aria-label="Share quality"></select>
               </div>
+
+              <label class="field-label" for="share-quality">Quality</label>
+              <select id="share-quality" aria-label="Share quality"></select>
+
+              <label class="field-label" for="audio-source">Sound to send</label>
+              <select id="audio-source" aria-label="Audio source"></select>
+              <p class="field-hint" id="audio-hint"></p>
 
               <p class="p2p-status" id="share-status">Not sharing.</p>
               <p class="share-stats" id="share-stats"></p>
-            </div>
 
-            <div class="updates">
+            </section>
+
+            <section class="card updates">
               <button class="btn tiny" id="show-log" type="button">Debug log</button>
               <button class="btn tiny" id="copy-log" type="button">Copy log</button>
               <button class="btn tiny" id="check-updates" type="button">
                 Check for updates
               </button>
               <span class="update-note" id="check-updates-status"></span>
-            </div>
 
 
             <div id="p2p-panel" hidden>
@@ -216,7 +224,7 @@
                   <button class="btn" type="submit">Connect</button>
                 </div>
               </form>
-            </div>
+            </section>
           </div>
         </aside>
         <div class="log-panel" id="log-panel" hidden>

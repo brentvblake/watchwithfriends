@@ -42,6 +42,7 @@ pub const RENDEZVOUS_JS: &str = include_str!("static/rendezvous.js");
 pub const SETTINGS_JS: &str = include_str!("static/settings.js");
 pub const SHORTCUTS_JS: &str = include_str!("static/shortcuts.js");
 pub const LOG_JS: &str = include_str!("static/log.js");
+pub const LATENCY_JS: &str = include_str!("static/latency.js");
 pub const UPDATE_JS: &str = include_str!("static/update.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
@@ -123,6 +124,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/settings.js", get(settings_js))
         .route("/shortcuts.js", get(shortcuts_js))
         .route("/log.js", get(log_js))
+        .route("/latency.js", get(latency_js))
         .route("/update.js", get(update_js))
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
@@ -182,6 +184,10 @@ async fn negotiation_js() -> Response {
 
 async fn screen_js() -> Response {
     asset_response(SCREEN_JS, "application/javascript; charset=utf-8")
+}
+
+async fn latency_js() -> Response {
+    asset_response(LATENCY_JS, "application/javascript; charset=utf-8")
 }
 
 async fn log_js() -> Response {

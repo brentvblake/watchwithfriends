@@ -553,3 +553,96 @@ test('a track with no stream is ignored', async () => {
 
   assert.deepEqual(received, []);
 });
+
+/* ------------------------------------------------------- audio sources */
+
+import { captureAudioSource, listAudioSources, preferredAudioSource } from './screen.js';
+
+const devices = (list) => ({
+  enumerateDevices: async () => list,
+  getUserMedia: async (constraints) => ({ constraints, getAudioTracks: () => [{}] }),
+});
+
+test('audio inputs are listed', async () => {
+  const sources = await listAudioSources(
+    devices([
+      { kind: 'audioinput', deviceId: 'a', label: 'Built-in Microphone' },
+      { kind: 'videoinput', deviceId: 'v', label: 'Webcam' },
+      { kind: 'audiooutput', deviceId: 'o', label: 'Speakers' },
+    ]),
+  );
+
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].label, 'Built-in Microphone');
+});
+
+test('a monitor device is recognised as system audio', async () => {
+  // On Linux this is the only way to share what the speakers are playing;
+  // getDisplayMedia cannot do it there at all.
+  const sources = await listAudioSources(
+    devices([
+      { kind: 'audioinput', deviceId: 'm', label: 'Monitor of Built-in Audio Analogue Stereo' },
+      { kind: 'audioinput', deviceId: 'w', label: 'Stereo Mix (Realtek)' },
+      { kind: 'audioinput', deviceId: 'mic', label: 'Headset Microphone' },
+    ]),
+  );
+
+  assert.equal(sources[0].isSystemAudio, true, 'a PipeWire monitor');
+  assert.equal(sources[1].isSystemAudio, true, 'the Windows equivalent');
+  assert.equal(sources[2].isSystemAudio, false, 'an ordinary microphone');
+});
+
+test('system audio is the one offered first', async () => {
+  const sources = await listAudioSources(
+    devices([
+      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' },
+      { kind: 'audioinput', deviceId: 'mon', label: 'Monitor of Speakers' },
+    ]),
+  );
+
+  assert.equal(preferredAudioSource(sources).deviceId, 'mon');
+  assert.equal(preferredAudioSource([]), null);
+});
+
+test('an unlabelled device is still offered', async () => {
+  // Labels need microphone permission; hiding the device until then would
+  // leave an empty list with no explanation.
+  const sources = await listAudioSources(
+    devices([{ kind: 'audioinput', deviceId: 'x', label: '' }]),
+  );
+
+  assert.equal(sources[0].label, 'Audio input 1');
+});
+
+test('no device support is an empty list, not an error', async () => {
+  assert.deepEqual(await listAudioSources(undefined), []);
+  assert.deepEqual(await listAudioSources({}), []);
+  assert.deepEqual(
+    await listAudioSources({ enumerateDevices: async () => { throw new Error('denied'); } }),
+    [],
+  );
+});
+
+test('capturing a source turns off voice processing', async () => {
+  // Echo cancellation and noise suppression are for speech; they mangle
+  // music and film soundtracks.
+  const media = devices([]);
+  const stream = await captureAudioSource('mon', media);
+
+  assert.equal(stream.constraints.audio.deviceId.exact, 'mon');
+  assert.equal(stream.constraints.audio.echoCancellation, false);
+  assert.equal(stream.constraints.audio.noiseSuppression, false);
+  assert.equal(stream.constraints.audio.autoGainControl, false);
+});
+
+test('a refused audio source does not stop the share', async () => {
+  const media = {
+    enumerateDevices: async () => [],
+    getUserMedia: async () => {
+      throw new Error('refused');
+    },
+  };
+
+  assert.equal(await captureAudioSource('x', media), null);
+  assert.equal(await captureAudioSource(null, media), null);
+});

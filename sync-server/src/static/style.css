@@ -664,3 +664,106 @@ body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ====================================================== sidebar layout ==
+ *
+ * The sidebar had grown into one long stack of controls separated by hairline
+ * rules, which read as a single crowded column. Each concern is now a card
+ * with a heading and real space around it, so the eye can find the one it
+ * wants without reading the lot.
+ */
+
+.card {
+  margin: 0 0 0.9rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--panel);
+}
+
+.card:last-child {
+  margin-bottom: 0;
+}
+
+/* The cards provide the separation now, so the old rules are noise. */
+.card,
+.p2p,
+.share,
+.updates {
+  border-top: 0;
+  padding-top: 0.9rem;
+  margin-top: 0;
+}
+
+.card h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+}
+
+.card > p {
+  margin: 0 0 0.75rem;
+}
+
+/* Controls inside a card want room between them, not to be flush. */
+.card .p2p-actions {
+  margin: 0.65rem 0;
+}
+
+.card .p2p-actions:last-child {
+  margin-bottom: 0;
+}
+
+.card select,
+.card input[type='text'] {
+  width: 100%;
+  margin-bottom: 0.2rem;
+}
+
+.card .btn + .btn {
+  margin-left: 0;
+}
+
+/* --------------------------------------------------------------- fields */
+
+.field-label {
+  display: block;
+  margin: 0.75rem 0 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.field-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  opacity: 0.6;
+}
+
+/* Status lines sit apart from the controls they describe. */
+.card .p2p-status {
+  margin: 0.75rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.share-stats {
+  margin: 0.3rem 0 0;
+}
+
+/* The sidebar scrolls on its own, so the video is never pushed off-screen. */
+#sidebar,
+aside {
+  align-self: start;
+  max-height: calc(100vh - 5rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* A disclosure inside a card should not look like another card. */
+.card .fallback {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}

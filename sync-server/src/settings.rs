@@ -43,6 +43,10 @@ pub struct Settings {
     /// Who was last watched with, for the reconnect button.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub friend: Option<String>,
+
+    /// Audio input to send with a screen share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_source: Option<String>,
 }
 
 impl Settings {
@@ -65,6 +69,7 @@ impl Settings {
         clean(&mut self.room);
         clean(&mut self.quality);
         clean(&mut self.friend);
+        clean(&mut self.audio_source);
         self
     }
 
@@ -86,6 +91,9 @@ impl Settings {
         }
         if update.friend.is_some() {
             self.friend = update.friend;
+        }
+        if update.audio_source.is_some() {
+            self.audio_source = update.audio_source;
         }
         self.tidy()
     }
@@ -186,6 +194,7 @@ mod tests {
             room: Some("friday-night".into()),
             quality: Some("sharp".into()),
             friend: Some("Alex".into()),
+            audio_source: Some("monitor-1".into()),
         };
 
         save_to(&path, &settings).unwrap();
@@ -210,6 +219,21 @@ mod tests {
         assert_eq!(merged.name.as_deref(), Some("Brent"));
         assert_eq!(merged.room.as_deref(), Some("friday-night"));
         assert_eq!(merged.quality.as_deref(), Some("sharp"));
+    }
+
+    #[test]
+    fn the_audio_source_merges_like_the_rest() {
+        let merged = Settings {
+            name: Some("Brent".into()),
+            ..Default::default()
+        }
+        .merge(Settings {
+            audio_source: Some("monitor-1".into()),
+            ..Default::default()
+        });
+
+        assert_eq!(merged.name.as_deref(), Some("Brent"));
+        assert_eq!(merged.audio_source.as_deref(), Some("monitor-1"));
     }
 
     #[test]

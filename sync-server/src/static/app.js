@@ -64,6 +64,7 @@ import {
   isNegotiationMessage,
   onRemoteStream,
 } from '/negotiation.js';
+import { describeLatency, keepLatencyLow, readLatency } from '/latency.js';
 import {
   CaptureError,
   DEFAULT_QUALITY,
@@ -71,8 +72,11 @@ import {
   applyQuality,
   audioAdvice,
   canCapture,
+  captureAudioSource,
   captureScreen,
   describeShortfall,
+  listAudioSources,
+  preferredAudioSource,
   readOutboundStats,
   requiredUplinkMbps,
   stopCapture,
@@ -1039,6 +1043,7 @@ async function makeRelayPeer(peerId, polite, isAuthority) {
   if (channel) wire(channel);
   else pc.addEventListener('datachannel', (event) => wire(event.channel));
 
+  keepLatencyLow(pc, { onTuned: (what) => log.info('latency', `asked for a small buffer - ${what}`) });
   onRemoteStream(pc, (stream) => showSharedScreen(stream));
   watchConnection(pc, ({ text, fatal }) => {
     setRelayStatus(text);
@@ -1486,6 +1491,42 @@ function setShareStatus(text) {
   if (node) node.textContent = text ?? '';
 }
 
+
+/** Offer the audio inputs that could go with a share. */
+async function wireAudioSources() {
+  const picker = $('audio-source');
+  if (!picker) return;
+
+  const sources = await listAudioSources();
+  const preferred = preferredAudioSource(sources);
+
+  picker.innerHTML = '';
+
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = sources.length === 0 ? 'No audio inputs found' : 'Whatever the picker gives';
+  picker.appendChild(none);
+
+  for (const source of sources) {
+    const option = document.createElement('option');
+    option.value = source.deviceId;
+    option.textContent = source.isSystemAudio ? `${source.label} (system sound)` : source.label;
+    picker.appendChild(option);
+  }
+
+  const saved = settings().audioSource;
+  if (saved && sources.some((s) => s.deviceId === saved)) picker.value = saved;
+
+  picker.addEventListener('change', () => saveSettings({ audioSource: picker.value }));
+
+  const hint = $('audio-hint');
+  if (hint) {
+    hint.textContent = preferred
+      ? `Pick "${preferred.label}" to send what your speakers are playing.`
+      : 'Sharing a browser tab is the reliable way to send sound.';
+  }
+}
+
 /** Share a window with everyone connected. Either side can do this. */
 async function startSharing() {
   if (sharePeers.length === 0) {
@@ -1506,6 +1547,19 @@ async function startSharing() {
   try {
     shareStream = await captureScreen({ quality });
     shareSenders = [];
+
+    // A chosen input is added alongside whatever the picker gave us. On
+    // Linux this is the only way to send what the speakers are playing.
+    const chosenAudio = $('audio-source')?.value;
+    if (chosenAudio) {
+      const extra = await captureAudioSource(chosenAudio);
+      if (extra) {
+        for (const track of extra.getAudioTracks()) shareStream.addTrack(track);
+        log.info('share', 'added the chosen audio source');
+      } else {
+        log.warn('share', 'the chosen audio source was refused');
+      }
+    }
 
     // Adding a track fires negotiationneeded, which the negotiator answers
     // over the data channel - no codes to swap.
@@ -1598,8 +1652,14 @@ function startShareStats() {
         ? ` - limited by ${stats.qualityLimitation}`
         : '';
 
+    const delay = describeLatency(await readLatency(pc));
+
     const node = $('share-stats');
-    if (node) node.textContent = [size, fps].filter(Boolean).join(' ') + limited;
+    if (node) {
+      node.textContent = [[size, fps].filter(Boolean).join(' ') + limited, delay]
+        .filter(Boolean)
+        .join('  |  ');
+    }
   }, 2000);
 }
 
@@ -1690,6 +1750,7 @@ async function startHosting() {
 
     // A guest is only in the room once its channel is live.
     const guestId = `guest-${(hostConnections += 1)}`;
+    keepLatencyLow(pc, { onTuned: (what) => log.info('latency', what) });
     addSharePeer(pc);
 
     // Anyone connected may share, so the host has to be able to receive too.
@@ -1795,6 +1856,8 @@ async function startJoining() {
         });
       },
     });
+
+    keepLatencyLow(pc, { onTuned: (what) => log.info('latency', what) });
 
     // The host may start sharing at any point; the track simply arrives.
     onRemoteStream(pc, (stream) => showSharedScreen(stream));
@@ -1941,6 +2004,7 @@ log.info('app', 'started');
 loadYouTubeApi();
 wireP2pUi();
 wireShareUi();
+wireAudioSources();
 setShareAvailable(false);
 announceUpdates();
 wireUpdateCheck();

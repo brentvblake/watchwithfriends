@@ -176,6 +176,72 @@ export function describeShortfall(stream, quality = DEFAULT_QUALITY) {
   );
 }
 
+/**
+ * Audio inputs that could be sent alongside a screen share.
+ *
+ * The useful ones are the "monitor" devices: on Linux, PipeWire exposes what
+ * the speakers are playing as an input, which is the only way to share system
+ * audio there - `getDisplayMedia` cannot do it. They are marked so they can
+ * be offered first, because that is what somebody sharing a film wants.
+ *
+ * Labels are only readable once microphone permission has been given at least
+ * once, so unlabelled devices are described by position instead of being
+ * hidden.
+ */
+export async function listAudioSources(mediaDevices = globalThis.navigator?.mediaDevices) {
+  if (typeof mediaDevices?.enumerateDevices !== 'function') return [];
+
+  let devices;
+  try {
+    devices = await mediaDevices.enumerateDevices();
+  } catch {
+    return [];
+  }
+
+  return devices
+    .filter((d) => d.kind === 'audioinput')
+    .map((d, index) => {
+      const label = d.label || `Audio input ${index + 1}`;
+      return {
+        deviceId: d.deviceId,
+        label,
+        // "Monitor of ..." on PipeWire and PulseAudio; "Stereo Mix" on
+        // Windows, where it is usually disabled but means the same thing.
+        isSystemAudio: /monitor|stereo mix|what ?u ?hear|loopback/i.test(label),
+      };
+    });
+}
+
+/** The source most likely to be wanted for sharing a film. */
+export function preferredAudioSource(sources) {
+  return sources.find((s) => s.isSystemAudio) ?? null;
+}
+
+/**
+ * Capture one specific audio input, to send with a screen share.
+ *
+ * Processing is turned off: echo cancellation and noise suppression are for
+ * voices, and they mangle music and film soundtracks.
+ */
+export async function captureAudioSource(deviceId, mediaDevices = globalThis.navigator?.mediaDevices) {
+  if (!deviceId || typeof mediaDevices?.getUserMedia !== 'function') return null;
+
+  try {
+    return await mediaDevices.getUserMedia({
+      audio: {
+        deviceId: { exact: deviceId },
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    });
+  } catch {
+    // Refused or unplugged. The share goes ahead without it rather than
+    // failing entirely.
+    return null;
+  }
+}
+
 /** True when the captured stream carries audio the guest will actually hear. */
 export function hasAudio(stream) {
   return stream.getAudioTracks().length > 0;

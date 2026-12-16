@@ -13,7 +13,7 @@ use anyhow::Context as _;
 use clap::Parser;
 use tracing::info;
 
-use sync_server::{app, lan_ip};
+use sync_server::lan_ip;
 
 /// Where the automatic port search starts, and how many ports it will try
 /// before giving up.

@@ -139,6 +139,8 @@ const requiredIds = [
   'update-link',
   'update-now',
   'update-note',
+  'check-updates',
+  'check-updates-status',
 ];
 const missingIds = requiredIds.filter((id) => !indexHtml.includes(`id="${id}"`));
 check(missingIds.length === 0, 'the page has every element the UI needs', missingIds.join(', '));

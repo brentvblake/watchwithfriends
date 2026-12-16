@@ -684,18 +684,30 @@ function wireP2pUi() {
  * worked out, nothing is shown at all. An update notice that appears when
  * there is no update is worse than no notice.
  */
-async function announceUpdates() {
-  let build;
+/** What this build is, cached for the session. */
+let buildInfo = null;
+
+async function loadBuildInfo() {
+  if (buildInfo) return buildInfo;
   try {
-    build = await fetch('/version').then((r) => r.json());
+    buildInfo = await fetch('/version').then((r) => r.json());
   } catch {
-    return;
+    buildInfo = null;
   }
+  return buildInfo;
+}
 
-  if (!build?.version || !build?.repo) return;
+async function announceUpdates({ force = false } = {}) {
+  const build = await loadBuildInfo();
+  if (!build?.version || !build?.repo) return null;
 
-  const result = await checkForUpdate({ repo: build.repo, current: build.version });
-  if (!result.update) return;
+  const result = await checkForUpdate({
+    repo: build.repo,
+    current: build.version,
+    force,
+  });
+
+  if (!result.update) return result;
 
   const bar = $('update-bar');
   const text = $('update-text');
@@ -723,6 +735,46 @@ async function announceUpdates() {
   // Offer the one-click path only where it will actually work. A button that
   // fails is worse than a download link that does not.
   await offerSelfUpdate(result.version);
+  return result;
+}
+
+/**
+ * Check on demand.
+ *
+ * Worth having as well as the automatic check, because that one is cached for
+ * six hours and says nothing at all when you are up to date - so there is
+ * otherwise no way to ask the question and get an answer.
+ */
+async function wireUpdateCheck() {
+  const button = $('check-updates');
+  const status = $('check-updates-status');
+  if (!button) return;
+
+  const build = await loadBuildInfo();
+  if (status && build?.version) status.textContent = `Version ${build.version}`;
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    const was = button.textContent;
+    button.textContent = 'Checking...';
+    if (status) status.textContent = '';
+
+    const result = await announceUpdates({ force: true });
+
+    button.disabled = false;
+    button.textContent = was;
+
+    if (!status) return;
+    if (!result) {
+      status.textContent = 'Could not check just now.';
+    } else if (result.update) {
+      status.textContent = `Version ${result.version} is available - see the bar at the top.`;
+    } else if (result.reason) {
+      status.textContent = result.reason;
+    } else {
+      status.textContent = `You are up to date (${build?.version ?? 'unknown'}).`;
+    }
+  });
 }
 
 /**
@@ -1184,6 +1236,7 @@ wireP2pUi();
 wireShareUi();
 setShareAvailable(false);
 announceUpdates();
+wireUpdateCheck();
 connect();
 setInterval(watchdog, TICK_MS);
 render();

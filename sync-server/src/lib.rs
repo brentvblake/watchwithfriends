@@ -39,6 +39,10 @@ pub const UPDATE_JS: &str = include_str!("static/update.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
 
+/// The app's icon, used both as the favicon and as the mark in the header.
+/// Bytes rather than text, so `include_bytes!`.
+pub const ICON_PNG: &[u8] = include_bytes!("static/icon.png");
+
 /// Where this build came from, for the update check. Changing the fork or the
 /// account means changing this.
 pub const REPO: &str = "brentvblake/watchwithfriends";
@@ -86,6 +90,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/update.js", get(update_js))
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
+        .route("/icon.png", get(icon_png))
         .route("/healthz", get(healthz))
         .route("/version", get(version))
         .route("/update/readiness", get(update_readiness))
@@ -142,6 +147,12 @@ async fn update_js() -> Response {
 
 async fn sync_math_js() -> Response {
     asset_response(SYNC_MATH_JS, "application/javascript; charset=utf-8")
+}
+
+async fn icon_png() -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    (headers, ICON_PNG).into_response()
 }
 
 async fn style_css() -> Response {

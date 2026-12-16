@@ -247,10 +247,40 @@ What the current tests do *not* cover, worst first:
       what gets downloaded.
 - [ ] Verify a self-update on Windows. The rename-while-running behaviour is
       the part that differs most between the two platforms
+- [x] Opens as an app window rather than a browser tab: `--app=` on a
+      Chromium browser gives no tab strip, no address bar and its own taskbar
+      entry. `--tab` forces the old behaviour, and a machine with only Firefox
+      falls back to an ordinary tab.
+- [x] A "Check for updates" button, which skips the six-hour cache and says
+      so when you are already up to date
+- [x] Monochrome theme built around the app's icon
 - [ ] Remember display name between sessions
 - [ ] Graceful behaviour when the host's upload cannot keep up
 - [ ] Guest-to-host sharing, if it is ever wanted (the glare guard is already
       in place for it)
+
+## Why this is not a native-webview app
+
+Measured, not assumed. A `wry`/`tao` window using the system webview was built
+and probed on this machine (Fedora 44, KDE, Wayland):
+
+- The generic `WebViewBuilder::new` fails outright under Wayland - "the window
+  handle kind is not supported" - because the GTK backend only understands
+  X11. `WebViewBuilderExtUnix::new_gtk` fixes that, and is now used.
+- **WebKitGTK has no WebRTC.** `RTCPeerConnection` is undefined. Switching on
+  `enable-webrtc` and `enable-media-stream` before the page loads changes
+  nothing, because Fedora builds the library without it: `createOffer` and
+  `setLocalDescription` do not appear in `libwebkit2gtk-4.1.so` at all, and
+  neither does any `webrtcbin` glue. `getDisplayMedia` *is* present, which is
+  worse than useless - a capture with nowhere to send it.
+
+WebView2 on Windows is Chromium and would be fine, so going native would mean
+the headline feature working on one platform only. Bundling Chromium, as
+Electron does, would work everywhere and turn a 3 MB download into 150 MB.
+
+So the app opens a Chromium window in `--app=` mode instead: no tab strip, no
+address bar, its own taskbar entry, and the full WebRTC stack. The native
+window code is kept and now works under Wayland, but it is not the default.
 
 ## Platform
 

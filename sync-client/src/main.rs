@@ -69,15 +69,64 @@ fn main() -> Result<()> {
         .build(&event_loop)
         .context("could not create the window")?;
 
-    // wry exposes a single cross-platform constructor; the backend (WebView2,
-    // WebKitGTK or WKWebView) is selected at compile time from the crate's
-    // features.
-    let builder = WebViewBuilder::new(&window)
-        .with_url(&url)
-        .with_devtools(args.devtools);
+    // On Linux the webview has to be built into the window's GTK container
+    // rather than from the generic window handle: the generic path only
+    // understands X11, so under Wayland it fails outright with "the window
+    // handle kind is not supported". Fedora, KDE and GNOME all default to
+    // Wayland now, so that is the common case rather than the exception.
+    #[cfg(target_os = "linux")]
+    let builder = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+
+        WebViewBuilder::new_gtk(window.gtk_window())
+    };
+
+    // Everywhere else the generic constructor is right: WebView2 on Windows,
+    // WKWebView on macOS.
+    #[cfg(not(target_os = "linux"))]
+    let builder = WebViewBuilder::new(&window);
+
+    // Deliberately built without a URL on Linux: WebRTC has to be switched on
+    // before the page loads, or the page that is already running never sees
+    // it. The navigation happens below, once the settings are in place.
+    #[cfg(target_os = "linux")]
+    let builder = builder.with_devtools(args.devtools);
+
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.with_url(&url).with_devtools(args.devtools);
 
     // Keep the webview alive for the lifetime of the event loop.
-    let _webview = builder.build().context("could not create the webview")?;
+    let webview = builder.build().context("could not create the webview")?;
+
+    // WebKitGTK ships with WebRTC turned off, so `RTCPeerConnection` does not
+    // exist until it is switched on - which would leave screen sharing with
+    // nowhere to send the picture. WebView2 on Windows needs none of this.
+    #[cfg(target_os = "linux")]
+    {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        use wry::WebViewExtUnix;
+
+        let inner = webview.webview();
+
+        match WebViewExt::settings(&inner) {
+            Some(settings) => {
+                settings.set_enable_webrtc(true);
+                settings.set_enable_media_stream(true);
+            }
+            None => {
+                eprintln!(
+                    "warning: could not reach the webview settings, so screen \
+                     sharing will not work in this window"
+                );
+            }
+        }
+
+        // Only now is it safe to load the page.
+        webview.load_url(&url);
+    }
+
+    let _webview = webview;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;

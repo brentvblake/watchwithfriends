@@ -24,12 +24,16 @@ struct Args {
     #[arg(short, long)]
     port: Option<u16>,
 
-    /// Do not open a browser on startup.
+    /// Do not open a window on startup.
     ///
     /// Opening one is the default, because most people start this by
     /// double-clicking it and should not have to find the address themselves.
     #[arg(long)]
     no_open: bool,
+
+    /// Open an ordinary browser tab instead of an app window.
+    #[arg(long)]
+    tab: bool,
 }
 
 #[tokio::main]
@@ -64,7 +68,7 @@ async fn main() -> anyhow::Result<()> {
     print_share_banner(addr.port(), !args.no_open);
 
     if !args.no_open {
-        open_browser(addr.port());
+        open_window(addr.port(), args.tab);
     }
 
     axum::serve(listener, app)
@@ -117,6 +121,74 @@ async fn bind_first_free(
     }
 
     anyhow::bail!("every port from {start} to {last} is already in use")
+}
+
+/// Browsers that understand `--app=`, most likely first.
+///
+/// All of these are Chromium underneath, which matters: it is the engine with
+/// working WebRTC and screen capture on both Windows and Linux. Firefox has no
+/// equivalent flag, so it is only reached through the ordinary-tab fallback.
+fn chromium_candidates() -> &'static [&'static str] {
+    if cfg!(target_os = "windows") {
+        // Edge is on every Windows 10 and 11 machine, so it is tried first.
+        &["msedge", "chrome", "brave", "vivaldi"]
+    } else if cfg!(target_os = "macos") {
+        &["google-chrome", "chromium"]
+    } else {
+        &[
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium",
+            "chromium-browser",
+            "brave-browser",
+            "microsoft-edge",
+            "vivaldi-stable",
+        ]
+    }
+}
+
+/// Open a window that looks like an application rather than a browser.
+///
+/// `--app=` gives a Chromium window with no tab strip, no address bar and its
+/// own entry in the taskbar. It is the closest thing to a native window that
+/// does not mean shipping a browser engine of our own:
+///
+///   - The system webview (WebKitGTK via wry) was measured and ruled out: on
+///     Fedora it is built with WebRTC off - `createOffer` and the GStreamer
+///     glue are simply absent from the library - so peer-to-peer and screen
+///     sharing cannot work there at all. WebView2 on Windows would be fine,
+///     which would mean a feature that works on one platform only.
+///   - Bundling Chromium, as Electron does, would work everywhere but turns a
+///     3 MB download into 150 MB.
+///
+/// Falls back to an ordinary tab when no Chromium-based browser is found, so a
+/// machine with only Firefox still works.
+fn open_window(port: u16, force_tab: bool) {
+    let url = format!("http://localhost:{port}");
+
+    #[cfg(unix)]
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        info!("no display detected, not opening a window");
+        return;
+    }
+
+    if !force_tab {
+        for browser in chromium_candidates() {
+            let spawned = std::process::Command::new(browser)
+                .arg(format!("--app={url}"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+
+            if spawned.is_ok() {
+                info!("opened an app window with {browser}");
+                return;
+            }
+        }
+        info!("no Chromium-based browser found, falling back to a browser tab");
+    }
+
+    open_browser(port);
 }
 
 /// Open the app in whatever browser the person already uses.
@@ -182,7 +254,7 @@ fn print_share_banner(port: u16, opening: bool) {
 
     println!();
     if opening {
-        println!("  Watch Party is running. Your browser should open by itself.");
+        println!("  Watch Party is running. Its window should open by itself.");
     } else {
         println!("  Watch Party is running. Open the address below to use it.");
     }

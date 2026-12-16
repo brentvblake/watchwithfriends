@@ -1,12 +1,39 @@
 :root {
-  --bg: #0f1115;
-  --panel: #171a21;
-  --panel-2: #1e222b;
-  --border: #2a2f3a;
-  --text: #e6e8ee;
-  --muted: #98a1b0;
-  --accent: #ff4b4b;
-  --accent-2: #4b8bff;
+  /* Monochrome, after the app's icon: a white line drawing on black.
+     There is no colour anywhere, so anything that has to stand out does it
+     by inverting - black on white - rather than by turning red or blue.
+     Both directions sit at 21:1 contrast, so nothing is lost on a bad screen
+     or to colour blindness. */
+  --bg: #000;
+  --panel: #0a0a0a;
+  --panel-2: #141414;
+  --border: #2b2b2b;
+  --border-strong: #4a4a4a;
+  --text: #f4f4f4;
+  --muted: #8d8d8d;
+
+  /* White is the accent. Emphasis comes from weight and inversion. */
+  --accent: #fff;
+  --accent-2: #fff;
+
+  /* For the inverted treatment: alerts, the update bar, a pressed state. */
+  --inverted-bg: #fff;
+  --inverted-text: #000;
+}
+
+/* `hidden` must win over any `display` an author rule sets, or an element
+   marked hidden stays on screen. This bit the update bar. */
+[hidden] {
+  display: none !important;
+}
+
+/* Sliders, checkboxes and the like otherwise render in the browser's blue. */
+:root,
+input,
+select,
+button,
+progress {
+  accent-color: #fff;
 }
 
 * {
@@ -51,10 +78,6 @@ body {
   letter-spacing: 0.2px;
 }
 
-.logo {
-  color: var(--accent);
-}
-
 .room {
   display: flex;
   align-items: center;
@@ -88,7 +111,11 @@ body {
 }
 
 .conn.bad {
-  color: var(--accent);
+  background: var(--inverted-bg);
+  color: var(--inverted-text);
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.4rem;
+  font-weight: 600;
 }
 
 .muted {
@@ -172,7 +199,7 @@ body {
 }
 
 #progress-buffered {
-  background: #333a47;
+  background: var(--border-strong);
 }
 
 #progress-played {
@@ -207,7 +234,7 @@ body {
 }
 
 .btn:hover:not(:disabled) {
-  border-color: #3d4553;
+  border-color: var(--border-strong);
 }
 
 .btn:disabled {
@@ -216,10 +243,16 @@ body {
 }
 
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--inverted-bg);
+  border-color: var(--inverted-bg);
+  color: var(--inverted-text);
+  font-weight: 600;
   min-width: 96px;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--text);
+  border-color: var(--text);
 }
 
 .btn.tiny {
@@ -488,13 +521,23 @@ body {
   justify-content: center;
   flex-wrap: wrap;
   padding: 0.5rem 1rem;
-  background: #2c4a6e;
+  background: var(--inverted-bg);
+  color: var(--inverted-text);
   font-size: 0.85rem;
 }
 
-.update-bar a {
-  color: #fff;
+.update-bar a,
+.update-bar .update-note {
+  color: var(--inverted-text);
   font-weight: 600;
+  opacity: 1;
+}
+
+/* The buttons in the bar sit on white, so they invert back. */
+.update-bar .btn {
+  background: var(--inverted-text);
+  color: var(--inverted-bg);
+  border-color: var(--inverted-text);
 }
 
 .update-note {
@@ -503,4 +546,32 @@ body {
   font-size: 0.78rem;
   opacity: 0.8;
   line-height: 1.4;
+}
+
+/* ------------------------------------------------------- update controls */
+
+.updates {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.updates .update-note {
+  flex-basis: 100%;
+  text-align: left;
+}
+
+/* --------------------------------------------------------------- brand */
+
+/* The icon, used as the mark in the header. Rendered crisply rather than
+   smoothed, because it is a line drawing and interpolation muddies it. */
+.logo-mark {
+  width: 1.4rem;
+  height: 1.4rem;
+  vertical-align: -0.25rem;
+  image-rendering: -webkit-optimize-contrast;
 }

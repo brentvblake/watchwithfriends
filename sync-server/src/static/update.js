@@ -123,9 +123,13 @@ export async function checkForUpdate(options) {
     storage = globalThis.localStorage,
     now = () => Date.now(),
     assetName = platformAsset(),
+    force = false,
   } = options;
 
-  const cached = readCache(storage, now);
+  // A check the person asked for must not be answered from a six-hour-old
+  // cache: pressing a button and being told a stale answer is worse than
+  // waiting for the request.
+  const cached = force ? null : readCache(storage, now);
   if (cached) return cached;
 
   let payload;

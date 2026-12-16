@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Watch Party</title>
     <link rel="stylesheet" href="/style.css" />
-    <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="%23e23b45"/><path d="M13 10.5v11l9-5.5z" fill="%23fff"/></svg>' />
+    <link rel="icon" href="/icon.png" />
+    <meta name="theme-color" content="#000000" />
   </head>
   <body>
     <div class="update-bar" id="update-bar" hidden>
@@ -17,7 +18,10 @@
 
     <div id="app">
       <header id="topbar">
-        <div class="brand"><span class="logo">&#9654;</span><span>Watch Party</span></div>
+        <div class="brand">
+          <img class="logo-mark" src="/icon.png" alt="" width="32" height="32" />
+          <span>Watch Party</span>
+        </div>
 
         <div class="room">
           <span class="muted">room</span>
@@ -139,6 +143,13 @@
 
               <p class="p2p-status" id="share-status">Not sharing.</p>
               <p class="share-stats" id="share-stats"></p>
+            </div>
+
+            <div class="updates">
+              <button class="btn tiny" id="check-updates" type="button">
+                Check for updates
+              </button>
+              <span class="update-note" id="check-updates-status"></span>
             </div>
 
             <div id="p2p-panel" hidden>

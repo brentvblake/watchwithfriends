@@ -10,3 +10,9 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 tao = "0.30"
 wry = "0.37"
+
+# Linux only: reaching the underlying WebKitWebView to switch WebRTC on. The
+# version has to match the one wry links against, or there would be two
+# incompatible copies of the same GObject types.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"

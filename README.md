@@ -277,6 +277,13 @@ The leftover file is cleared on startup and the update will work.
 The app now refuses a second update before a restart rather than failing this
 way, so this should only affect copies older than v0.1.17.
 
+### The installer says "Cannot create a file when that file already exists"
+
+The same cause, seen from the installer: the app is open, so the file it
+wants to move aside is locked. The installer now offers to close the app for
+you and falls back to another name if it cannot clear the old one, so
+re-running the one-line command is enough.
+
 ## Keyboard
 
 | Key | Does |

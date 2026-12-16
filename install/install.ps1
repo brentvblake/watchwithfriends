@@ -71,15 +71,66 @@ if ($Actual -ine $Expected) {
 
 Write-Done 'Checksum matches'
 
-# The app replaces itself when it updates, so a running copy may hold the
-# old file open. Moving it aside is what Windows allows; overwriting is not.
+# --- make room for it ------------------------------------------------------
+#
+# Two things make this awkward on Windows. A running program holds its own
+# file open, and an app that has updated itself leaves the previous version
+# beside it still locked by the running process. Overwriting either is not
+# allowed; moving them aside is.
+
+function Stop-RunningApp {
+    $name = [IO.Path]::GetFileNameWithoutExtension($Asset)
+    $running = Get-Process -Name $name -ErrorAction SilentlyContinue
+    if (-not $running) { return $false }
+
+    Write-Host ''
+    Write-Host "  $AppName is running, and Windows will not let it be replaced" -ForegroundColor Yellow
+    Write-Host '  while it is open.' -ForegroundColor Yellow
+    Write-Host ''
+
+    $answer = Read-Host '  Close it now? [Y/n]'
+    if ($answer -ne '' -and $answer -notmatch '^[Yy]') {
+        throw "Close $AppName and run this again."
+    }
+
+    $running | Stop-Process -Force
+    Start-Sleep -Milliseconds 800
+    return $true
+}
+
+# Find a name that is free. The obvious one may still be locked by a previous
+# version that has not been restarted, which is what made this fail with
+# "Cannot create a file when that file already exists".
+function Move-Aside($Path) {
+    foreach ($suffix in @('.old') + (1..20 | ForEach-Object { ".old$_" })) {
+        $candidate = "$Path$suffix"
+
+        Remove-Item $candidate -Force -ErrorAction SilentlyContinue
+        if (Test-Path $candidate) { continue }
+
+        try {
+            Move-Item $Path $candidate -Force -ErrorAction Stop
+            return $candidate
+        } catch {
+            # That name would not take it either; try the next.
+        }
+    }
+
+    throw "Could not move the old version out of the way. Close $AppName completely and try again."
+}
+
 if (Test-Path $Final) {
-    $Old = "$Final.old"
-    Remove-Item $Old -Force -ErrorAction SilentlyContinue
-    Move-Item $Final $Old -Force
+    Stop-RunningApp | Out-Null
+    Write-Step 'Moving the old version aside...'
+    $MovedTo = Move-Aside $Final
+    Write-Done "Kept the previous version at $(Split-Path $MovedTo -Leaf)"
 }
 
 Move-Item $Temp $Final -Force
+
+# Tidy up any earlier versions that are now unlocked.
+Get-ChildItem -Path $Target -Filter "$Asset.old*" -ErrorAction SilentlyContinue |
+    ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
 
 # --- shortcut -------------------------------------------------------------
 

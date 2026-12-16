@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Watch Party</title>
     <link rel="stylesheet" href="/style.css" />
+    <!--
+      The mark is a line drawing with no background, so it needs ink that
+      suits where it lands: white in a dark tab bar, black in a light one.
+      The plain link last is the fallback for anything that ignores `media`.
+    -->
+    <link rel="icon" href="/icon-on-light.png" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/icon.png" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icon.png" />
     <meta name="theme-color" content="#000000" />
   </head>

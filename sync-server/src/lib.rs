@@ -41,9 +41,13 @@ pub const UPDATE_JS: &str = include_str!("static/update.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
 
-/// The app's icon, used both as the favicon and as the mark in the header.
-/// Bytes rather than text, so `include_bytes!`.
+/// The app's mark: a line drawing on a transparent background.
+///
+/// Two inks rather than one, because a transparent mark has to suit whatever
+/// it lands on - white for dark tab bars and the app's own header, black for
+/// light ones. The page picks with a `prefers-color-scheme` media query.
 pub const ICON_PNG: &[u8] = include_bytes!("static/icon.png");
+pub const ICON_ON_LIGHT_PNG: &[u8] = include_bytes!("static/icon-on-light.png");
 
 /// Where this build came from, for the update check. Changing the fork or the
 /// account means changing this.
@@ -104,6 +108,7 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
         .route("/icon.png", get(icon_png))
+        .route("/icon-on-light.png", get(icon_on_light_png))
         .route("/healthz", get(healthz))
         .route("/version", get(version))
         .route("/update/readiness", get(update_readiness))
@@ -171,9 +176,17 @@ async fn sync_math_js() -> Response {
 }
 
 async fn icon_png() -> Response {
+    png_response(ICON_PNG)
+}
+
+async fn icon_on_light_png() -> Response {
+    png_response(ICON_ON_LIGHT_PNG)
+}
+
+fn png_response(bytes: &'static [u8]) -> Response {
     let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
-    (headers, ICON_PNG).into_response()
+    (headers, bytes).into_response()
 }
 
 async fn style_css() -> Response {

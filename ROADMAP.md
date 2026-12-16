@@ -151,9 +151,15 @@ frames. Stremio's usual non-DRM sources are fine. Not fixable.
 
 ### Scale
 
+More than two people works: the host holds one connection per guest, and
+"Host a room" can be pressed again to invite the next one. Anyone connected
+can share - it is not a host-only power - because both sides run the same
+negotiation and the politeness guard was already in place for it.
+
 A mesh is fine for one or two guests. Past about three the host's upload is
-divided between them and it degrades; that would need an SFU, which is a real
-server and a different project. Not worth planning for.
+divided between them and screen sharing degrades; that would need an SFU,
+which is a real server and a different project. Playback sync alone costs
+almost nothing, so a larger room is fine as long as nobody is sharing.
 
 ## Test gaps
 

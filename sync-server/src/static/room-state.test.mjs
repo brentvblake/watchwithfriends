@@ -384,37 +384,61 @@ test('a handover is announced', () => {
 
 // --- chat ----------------------------------------------------------------
 
-test('chat reaches the room with its sender', () => {
+test('chat reaches the room named after its sender', () => {
+  // Regression: this used to send the peer id, so the chat showed a raw UUID
+  // instead of whoever said it.
   const { room, last } = newRoom();
+  room.addMember('peer-uuid-1', 'Brent');
 
-  room.chat('Brent', 'starting in 5');
+  room.chat('peer-uuid-1', 'starting in 5');
 
-  assert.equal(last('chat').from, 'Brent');
+  assert.equal(last('chat').from, 'Brent', 'a UUID is no use to a reader');
   assert.equal(last('chat').text, 'starting in 5');
   assert.ok(last('chat').server_time > 0);
 });
 
-test('chat is trimmed', () => {
+test('chat from an unknown peer is still readable', () => {
   const { room, last } = newRoom();
 
-  room.chat('Brent', '  ready?  ');
+  room.chat('never-joined', 'hello');
+
+  assert.equal(last('chat').from, 'Guest');
+});
+
+test('a renamed peer chats under the new name', () => {
+  const { room, last } = newRoom();
+  room.addMember('peer-1', 'Brent');
+  room.addMember('peer-1', 'Brent (phone)');
+
+  room.chat('peer-1', 'still me');
+
+  assert.equal(last('chat').from, 'Brent (phone)');
+});
+
+test('chat is trimmed', () => {
+  const { room, last } = newRoom();
+  room.addMember('p', 'Brent');
+
+  room.chat('p', '  ready?  ');
 
   assert.equal(last('chat').text, 'ready?');
 });
 
 test('empty chat is dropped', () => {
   const { room, ofType } = newRoom();
+  room.addMember('p', 'Brent');
 
-  room.chat('Brent', '   ');
-  room.chat('Brent', '');
+  room.chat('p', '   ');
+  room.chat('p', '');
 
   assert.equal(ofType('chat').length, 0);
 });
 
 test('overlong chat is truncated', () => {
   const { room, last } = newRoom();
+  room.addMember('p', 'Brent');
 
-  room.chat('Brent', 'x'.repeat(900));
+  room.chat('p', 'x'.repeat(900));
 
   assert.equal([...last('chat').text].length, MAX_CHAT_LEN);
 });

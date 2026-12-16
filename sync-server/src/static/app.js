@@ -108,6 +108,7 @@ document.title = 'Watch Party - ' + roomId;
 let transport = null;
 let peerId = null;
 let hostId = null;
+let lastMembers = [];
 let pingTimer = null;
 
 let state = {
@@ -436,6 +437,7 @@ function updatePlayButton() {
 }
 
 function renderMembers(members) {
+  lastMembers = members;
   const ul = $('members');
   ul.innerHTML = '';
 
@@ -599,11 +601,19 @@ function connect() {
  * Only on success, deliberately: a failed attempt should not leave behind a
  * reconnect button that has never worked.
  */
+/**
+ * Remember this session once a connection actually succeeds.
+ *
+ * The friend's name is taken from the room rather than typed in: by the time
+ * this runs they have joined and said who they are, so asking would be asking
+ * for something already known.
+ *
+ * Only on success, deliberately: a failed attempt should not leave behind a
+ * reconnect button that has never worked.
+ */
 function rememberThisSession(role) {
-  const friend = $('friend-name')?.value?.trim() || remembered?.friend || 'my friend';
-
   savePairing({
-    friend,
+    friend: otherPersonName() ?? remembered?.friend ?? 'last time',
     room: roomId,
     role,
     quality: $('share-quality')?.value ?? null,
@@ -612,13 +622,20 @@ function rememberThisSession(role) {
   renderPairing();
 }
 
+/** Whoever else is in the room, for labelling the reconnect button. */
+function otherPersonName() {
+  const others = lastMembers.filter((m) => m.id !== peerId);
+  if (others.length === 0) return null;
+  if (others.length === 1) return others[0].name;
+  return `${others.length} friends`;
+}
+
 /** Show who you last watched with, and offer to do it again. */
 function renderPairing() {
   const pairing = loadPairing();
   const row = $('pairing-row');
   const button = $('pairing-go');
   const forget = $('pairing-forget');
-  const field = $('friend-name');
 
   if (!row || !button) return;
 
@@ -629,7 +646,6 @@ function renderPairing() {
 
   row.hidden = false;
   button.textContent = describePairing(pairing);
-  if (field && !field.value) field.value = pairing.friend;
 
   if (forget && !forget.dataset.wired) {
     forget.dataset.wired = '1';
@@ -945,18 +961,56 @@ async function applySelfUpdate(button, version) {
 
 /* --------------------------------------------------------- screen share */
 
-/** The connection a screen share would go out over, once a guest is attached. */
-let sharePc = null;
+/**
+ * Every peer connection a screen share should go out over.
+ *
+ * A list rather than one connection, because the host holds one connection
+ * per guest and a share has to reach all of them. A guest has exactly one
+ * entry - the host - and sharing works the same way in both directions.
+ */
+const sharePeers = [];
 let shareStream = null;
-let shareSender = null;
+let shareSenders = [];
 let shareStatsTimer = null;
+
+/** Register a connection that a screen share should be sent over. */
+function addSharePeer(pc) {
+  if (!sharePeers.includes(pc)) sharePeers.push(pc);
+  setShareAvailable(sharePeers.length > 0);
+
+  // Somebody who joins mid-share should see it, not a blank panel.
+  if (shareStream) sendStreamTo(pc, shareStream);
+}
+
+function removeSharePeer(pc) {
+  const i = sharePeers.indexOf(pc);
+  if (i >= 0) sharePeers.splice(i, 1);
+  setShareAvailable(sharePeers.length > 0);
+}
+
+/** Attach the captured tracks to one connection, and return its video sender. */
+function sendStreamTo(pc, stream) {
+  const [video] = stream.getVideoTracks();
+  const sender = video ? pc.addTrack(video, stream) : null;
+
+  // Audio only comes through on some platform and capture-mode combinations.
+  for (const audio of stream.getAudioTracks()) {
+    pc.addTrack(audio, stream);
+  }
+
+  if (sender) shareSenders.push(sender);
+  return sender;
+}
 
 function setShareAvailable(available) {
   const button = $('share-btn');
   if (button) button.disabled = !available;
 
   const hint = $('share-hint');
-  if (hint && available) hint.textContent = 'Share any window - Stremio, a player, anything.';
+  if (hint && available) {
+    hint.textContent =
+      'Share any window - Stremio, a player, anything. Anyone connected can share.';
+  }
 }
 
 function setShareStatus(text) {
@@ -964,10 +1018,10 @@ function setShareStatus(text) {
   if (node) node.textContent = text ?? '';
 }
 
-/** Host: start sharing a window with whoever is connected. */
+/** Share a window with everyone connected. Either side can do this. */
 async function startSharing() {
-  if (!sharePc) {
-    setShareStatus('Connect to your friend first.');
+  if (sharePeers.length === 0) {
+    setShareStatus('Connect to someone first.');
     return;
   }
 
@@ -983,18 +1037,17 @@ async function startSharing() {
 
   try {
     shareStream = await captureScreen({ quality });
+    shareSenders = [];
 
-    const [track] = shareStream.getVideoTracks();
-    shareSender = sharePc.addTrack(track, shareStream);
-
-    // Audio only comes through on some platform and capture-mode combinations.
-    for (const audio of shareStream.getAudioTracks()) {
-      sharePc.addTrack(audio, shareStream);
+    // Adding a track fires negotiationneeded, which the negotiator answers
+    // over the data channel - no codes to swap.
+    for (const pc of sharePeers) {
+      sendStreamTo(pc, shareStream);
     }
 
-    // Adding the track fires negotiationneeded, which the negotiator answers
-    // over the data channel - no codes to swap.
-    const preset = await applyQuality(shareSender, quality);
+    const preset = (await Promise.all(
+      shareSenders.map((sender) => applyQuality(sender, quality)),
+    ))[0] ?? QUALITY[quality] ?? QUALITY[DEFAULT_QUALITY];
 
     // Both of these are the difference between "this looks wrong" and knowing
     // why, so they are shown together rather than one overwriting the other.
@@ -1021,14 +1074,17 @@ function stopSharing() {
   clearInterval(shareStatsTimer);
   shareStatsTimer = null;
 
-  if (shareSender && sharePc) {
-    try {
-      sharePc.removeTrack(shareSender);
-    } catch {
-      // The connection may already be gone; nothing to undo.
+  for (const pc of sharePeers) {
+    for (const sender of shareSenders) {
+      try {
+        pc.removeTrack(sender);
+      } catch {
+        // The sender belongs to another connection, or the connection has
+        // gone. Either way there is nothing to undo.
+      }
     }
   }
-  shareSender = null;
+  shareSenders = [];
 
   stopCapture(shareStream);
   shareStream = null;
@@ -1048,9 +1104,10 @@ function startShareStats() {
   clearInterval(shareStatsTimer);
 
   shareStatsTimer = setInterval(async () => {
-    if (!sharePc || !shareStream) return;
+    const [pc] = sharePeers;
+    if (!pc || !shareStream) return;
 
-    const stats = await readOutboundStats(sharePc);
+    const stats = await readOutboundStats(pc);
     if (!stats) return;
 
     const size = stats.width && stats.height ? `${stats.width}x${stats.height}` : '';
@@ -1107,11 +1164,13 @@ function wireShareUi() {
 
     // Changing quality mid-share takes effect without renegotiating.
     quality.addEventListener('change', async () => {
-      if (!shareSender) return;
+      if (shareSenders.length === 0) return;
 
       savePairing({ quality: quality.value });
 
-      const preset = await applyQuality(shareSender, quality.value);
+      const preset = (await Promise.all(
+        shareSenders.map((sender) => applyQuality(sender, quality.value)),
+      ))[0] ?? QUALITY[quality.value];
       const shortfall = shareStream ? describeShortfall(shareStream, quality.value) : null;
 
       setShareStatus(
@@ -1136,13 +1195,21 @@ async function startHosting() {
   setP2pStatus('Preparing your room...');
 
   try {
-    roomServer = new RoomServer(roomId);
-    useTransport(new LocalTransport(roomServer), 'hosting');
+    // Only on the first invitation: a second one adds a guest to the room
+    // that already exists rather than starting a new one.
+    if (!roomServer) {
+      roomServer = new RoomServer(roomId);
+      useTransport(new LocalTransport(roomServer), 'hosting');
+    }
 
     const { pc, channel, signal, iceComplete } = await createOffer();
 
     // A guest is only in the room once its channel is live.
     const guestId = `guest-${(hostConnections += 1)}`;
+    addSharePeer(pc);
+
+    // Anyone connected may share, so the host has to be able to receive too.
+    onRemoteStream(pc, (stream) => showSharedScreen(stream));
 
     // Once the channel is open it doubles as a signalling channel, so starting
     // a screen share later needs no further code swapping.
@@ -1151,6 +1218,8 @@ async function startHosting() {
       polite: false,
       onError: (err) => setP2pStatus(`Could not renegotiate: ${err.message}`),
     });
+
+    channel.addEventListener('close', () => removeSharePeer(pc));
 
     channel.addEventListener('open', () => {
       rememberThisSession(HOST);
@@ -1161,10 +1230,11 @@ async function startHosting() {
           return true;
         },
       });
-      sharePc = pc;
-      setShareAvailable(true);
-      setP2pStatus('Your friend is connected.');
-      setConn('hosting - 1 connected');
+      setP2pStatus(
+        `${roomServer.room.memberList().length - 1} connected. ` +
+          'Invite another friend with "Host a room" again.',
+      );
+      setConn(`hosting - ${sharePeers.length} connected`);
     });
 
     watchConnection(pc, ({ text, fatal }) => {
@@ -1220,6 +1290,7 @@ async function startJoining() {
 
         channel.addEventListener('open', () => {
           rememberThisSession(GUEST);
+          addSharePeer(pc);
           useTransport(
             new PeerTransport(channel, {
               intercept: (msg) => {
@@ -1234,6 +1305,7 @@ async function startJoining() {
         });
         channel.addEventListener('close', () => {
           stopPinging();
+          removeSharePeer(pc);
           setConn('host disconnected', true);
         });
       },

@@ -225,14 +225,19 @@ export class Room {
     });
   }
 
-  /** Relay a chat message. Empty messages are dropped. */
+  /**
+   * Relay a chat message. Empty messages are dropped.
+   *
+   * `from` is a peer id, which is a UUID and means nothing to a reader, so it
+   * is resolved to that peer's display name before it goes out.
+   */
   chat(from, text) {
     const clean = sanitizeChat(text);
     if (clean === null) return;
 
     this._emit({
       type: 'chat',
-      from,
+      from: this._members.get(from)?.name ?? 'Guest',
       text: clean,
       server_time: this.now(),
     });

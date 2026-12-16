@@ -141,7 +141,6 @@ const requiredIds = [
   'update-note',
   'check-updates',
   'check-updates-status',
-  'friend-name',
   'pairing-row',
   'pairing-go',
   'pairing-forget',

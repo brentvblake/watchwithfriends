@@ -197,9 +197,21 @@ impl Room {
         });
     }
 
+    /// Relay a chat message.
+    ///
+    /// `from` is a peer id, which is a UUID and means nothing to a reader, so
+    /// it is resolved to that peer's display name before it goes out.
     pub fn chat(&self, from: &str, text: String) {
+        let name = self
+            .members
+            .lock()
+            .expect("room members poisoned")
+            .get(from)
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "Guest".to_string());
+
         let _ = self.tx.send(ServerMessage::Chat {
-            from: from.to_string(),
+            from: name,
             text,
             server_time: now_millis(),
         });
@@ -466,17 +478,48 @@ mod tests {
     }
 
     #[test]
-    fn chat_reaches_the_room_with_its_sender() {
+    fn chat_reaches_the_room_named_after_its_sender() {
+        // Regression: this used to send the peer id, so the chat showed a raw
+        // UUID instead of whoever said it.
         let room = Room::new("test".into());
+        room.add_member("peer-uuid-1", "Brent".into());
         let mut rx = room.subscribe();
 
-        room.chat("Brent", "starting in 5".into());
+        room.chat("peer-uuid-1", "starting in 5".into());
 
         match next(&mut rx) {
             ServerMessage::Chat { from, text, .. } => {
-                assert_eq!(from, "Brent");
+                assert_eq!(from, "Brent", "a UUID is no use to a reader");
                 assert_eq!(text, "starting in 5");
             }
+            other => panic!("expected chat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn chat_from_an_unknown_peer_is_still_readable() {
+        let room = Room::new("test".into());
+        let mut rx = room.subscribe();
+
+        room.chat("never-joined", "hello".into());
+
+        match next(&mut rx) {
+            ServerMessage::Chat { from, .. } => assert_eq!(from, "Guest"),
+            other => panic!("expected chat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_renamed_peer_chats_under_the_new_name() {
+        let room = Room::new("test".into());
+        room.add_member("peer-1", "Brent".into());
+        room.add_member("peer-1", "Brent (phone)".into());
+        let mut rx = room.subscribe();
+
+        room.chat("peer-1", "still me".into());
+
+        match next(&mut rx) {
+            ServerMessage::Chat { from, .. } => assert_eq!(from, "Brent (phone)"),
             other => panic!("expected chat, got {other:?}"),
         }
     }

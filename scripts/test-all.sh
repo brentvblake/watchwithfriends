@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Every test that does not need a running server.
+# Works on Linux; on Windows use test-all.ps1.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "--- rust ---"
+cargo test -p sync-server
+
+echo "--- sync maths and room state (node) ---"
+node --test sync-server/src/static/
+
+echo
+echo "These two need a running server:"
+echo "    cargo run -p sync-server --release"
+echo "    node scripts/smoke-test.mjs  http://127.0.0.1:<port>   # browser path"
+echo "    node scripts/conformance.mjs http://127.0.0.1:<port>   # port vs Rust"

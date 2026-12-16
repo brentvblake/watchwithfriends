@@ -1,0 +1,279 @@
+//! The watch-party server as a library, so tests can drive the real router
+//! instead of a copy of it.
+
+pub mod protocol;
+pub mod room;
+
+use std::sync::Arc;
+
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, State,
+    },
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Json, Response},
+    routing::get,
+    Router,
+};
+use futures_util::{SinkExt, StreamExt};
+use tokio::sync::broadcast;
+use tracing::{info, warn};
+use uuid::Uuid;
+
+use crate::protocol::{ClientMessage, ServerMessage};
+use crate::room::{now_millis, RoomManager};
+
+/// The web client is compiled into the binary so the server is a single
+/// self-contained executable on both Windows and Linux.
+pub const INDEX_HTML: &str = include_str!("static/index.html");
+pub const APP_JS: &str = include_str!("static/app.js");
+pub const HANDSHAKE_JS: &str = include_str!("static/handshake.js");
+pub const PEER_JS: &str = include_str!("static/peer.js");
+pub const TRANSPORT_JS: &str = include_str!("static/transport.js");
+pub const ROOM_STATE_JS: &str = include_str!("static/room-state.js");
+pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
+pub const STYLE_CSS: &str = include_str!("static/style.css");
+
+/// Longest display name we keep; longer ones are truncated.
+pub const MAX_NAME_LEN: usize = 24;
+
+/// Longest chat message we relay; longer ones are truncated.
+pub const MAX_CHAT_LEN: usize = 500;
+
+/// Longest room id we accept in a URL.
+pub const MAX_ROOM_ID_LEN: usize = 32;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub rooms: Arc<RoomManager>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            rooms: Arc::new(RoomManager::new()),
+        }
+    }
+}
+
+/// Build the router with a fresh, empty set of rooms.
+pub fn app() -> Router {
+    app_with_state(AppState::default())
+}
+
+/// Build the router over existing state, so a test can inspect the rooms it
+/// hands in.
+pub fn app_with_state(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/room/:id", get(index))
+        .route("/app.js", get(app_js))
+        .route("/handshake.js", get(handshake_js))
+        .route("/peer.js", get(peer_js))
+        .route("/transport.js", get(transport_js))
+        .route("/room-state.js", get(room_state_js))
+        .route("/sync-math.js", get(sync_math_js))
+        .route("/style.css", get(style_css))
+        .route("/healthz", get(healthz))
+        .route("/rooms", get(list_rooms))
+        .route("/ws/:id", get(ws_handler))
+        .with_state(state)
+}
+
+/// Room ids are used in URLs and as map keys, so keep them boring.
+pub fn valid_room_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub async fn index() -> Html<&'static str> {
+    Html(INDEX_HTML)
+}
+
+async fn app_js() -> Response {
+    asset_response(APP_JS, "application/javascript; charset=utf-8")
+}
+
+async fn handshake_js() -> Response {
+    asset_response(HANDSHAKE_JS, "application/javascript; charset=utf-8")
+}
+
+async fn peer_js() -> Response {
+    asset_response(PEER_JS, "application/javascript; charset=utf-8")
+}
+
+async fn transport_js() -> Response {
+    asset_response(TRANSPORT_JS, "application/javascript; charset=utf-8")
+}
+
+async fn room_state_js() -> Response {
+    asset_response(ROOM_STATE_JS, "application/javascript; charset=utf-8")
+}
+
+async fn sync_math_js() -> Response {
+    asset_response(SYNC_MATH_JS, "application/javascript; charset=utf-8")
+}
+
+async fn style_css() -> Response {
+    asset_response(STYLE_CSS, "text/css; charset=utf-8")
+}
+
+/// Serve a compiled-in asset with an explicit content type.
+fn asset_response(body: &'static str, content_type: &'static str) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+
+    (headers, body).into_response()
+}
+
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+async fn list_rooms(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "rooms": state.rooms.list() }))
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    Path(room_id): Path<String>,
+) -> Response {
+    if !valid_room_id(&room_id) {
+        return (
+            StatusCode::BAD_REQUEST,
+            "room id must be 1-32 chars of [a-z0-9_-]",
+        )
+            .into_response();
+    }
+
+    ws.on_upgrade(move |socket| handle_socket(socket, state, room_id))
+}
+
+async fn handle_socket(socket: WebSocket, state: AppState, room_id: String) {
+    let room = state.rooms.join(&room_id);
+    room.connect();
+    let peer_id = Uuid::new_v4().to_string();
+
+    let (mut sink, mut stream) = socket.split();
+    let mut rx = room.subscribe();
+
+    // Messages addressed to this peer alone. These must never reach the rest
+    // of the room, so they travel on a private channel instead of `room.tx`.
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<ServerMessage>(16);
+
+    // Outgoing: everything the room broadcasts, plus anything sent to us directly.
+    let mut send_task = tokio::spawn(async move {
+        loop {
+            let msg = tokio::select! {
+                direct = direct_rx.recv() => match direct {
+                    Some(msg) => msg,
+                    None => break,
+                },
+                received = rx.recv() => match received {
+                    Ok(msg) => msg,
+                    Err(broadcast::error::RecvError::Lagged(n)) => {
+                        warn!(lagged = n, "dropped messages for a slow client");
+                        continue;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+            };
+
+            let Ok(text) = serde_json::to_string(&msg) else {
+                continue;
+            };
+            if sink.send(Message::Text(text)).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    // Incoming: commands, chat and clock probes.
+    let room_in = room.clone();
+    let peer_in = peer_id.clone();
+    let mut recv_task = tokio::spawn(async move {
+        let mut joined = false;
+
+        while let Some(frame) = stream.next().await {
+            match frame {
+                Ok(Message::Text(text)) => match serde_json::from_str::<ClientMessage>(&text) {
+                    Ok(ClientMessage::Join { name }) => {
+                        let name = name.trim().chars().take(24).collect::<String>();
+                        let name = if name.is_empty() {
+                            "Guest".to_string()
+                        } else {
+                            name
+                        };
+
+                        room_in.add_member(&peer_in, name);
+
+                        // Only greet the peer once, on its first join.
+                        if !joined {
+                            joined = true;
+                            info!(room = %room_in.id, peer = %peer_in, "peer joined");
+                            // `send` is async: the future has to be awaited
+                            // or the message is silently never delivered.
+                            let _ = direct_tx
+                                .send(ServerMessage::Welcome {
+                                    room: room_in.id.clone(),
+                                    peer_id: peer_in.clone(),
+                                    server_time: now_millis(),
+                                    state: room_in.snapshot(),
+                                    members: room_in.member_list(),
+                                    host: room_in.host(),
+                                })
+                                .await;
+                        }
+                    }
+                    Ok(ClientMessage::Command(cmd)) => {
+                        room_in.apply(&peer_in, cmd);
+                    }
+                    Ok(ClientMessage::Chat { text }) => {
+                        let clean: String = text.trim().chars().take(500).collect();
+                        if !clean.is_empty() {
+                            room_in.chat(&peer_in, clean);
+                        }
+                    }
+                    Ok(ClientMessage::Ping { client_time }) => {
+                        let _ = direct_tx
+                            .send(ServerMessage::Pong {
+                                client_time,
+                                server_time: now_millis(),
+                            })
+                            .await;
+                    }
+                    Ok(ClientMessage::Leave) => break,
+                    Err(e) => {
+                        warn!(peer = %peer_in, error = %e, "ignoring malformed message");
+                    }
+                },
+                Ok(Message::Binary(_)) => {}
+                Ok(Message::Ping(_)) | Ok(Message::Pong(_)) => {}
+                Ok(Message::Close(_)) | Err(_) => break,
+            }
+        }
+
+        if joined {
+            room_in.remove_member(&peer_in);
+            info!(room = %room_in.id, peer = %peer_in, "peer left");
+        }
+    });
+
+    // Whichever side finishes first, tear the other one down.
+    tokio::select! {
+        _ = &mut send_task => {}
+        _ = &mut recv_task => {}
+    }
+
+    send_task.abort();
+    recv_task.abort();
+
+    room.disconnect();
+    drop(room);
+    state.rooms.release(&room_id);
+}

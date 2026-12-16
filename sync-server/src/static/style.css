@@ -311,6 +311,18 @@ body {
   font-size: 12px;
 }
 
+#members li.host::after {
+  content: 'host';
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 0.7em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(255, 255, 255, 0.12);
+  vertical-align: middle;
+}
+
 #members li.me {
   border-color: var(--accent-2);
   color: var(--accent-2);
@@ -369,4 +381,59 @@ body {
   .panel.grow {
     min-height: 240px;
   }
+}
+
+/* --------------------------------------------------- peer to peer panel */
+
+.p2p {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.p2p h2 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.p2p-hint {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  opacity: 0.7;
+  line-height: 1.4;
+}
+
+.p2p-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.p2p-status {
+  margin: 0.75rem 0 0.5rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
+.p2p textarea {
+  width: 100%;
+  margin: 0.35rem 0;
+  padding: 0.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.3rem;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  /* Codes are one long unbroken token, so let it wrap anywhere. */
+  word-break: break-all;
+  resize: vertical;
+}
+
+.p2p label {
+  display: block;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  opacity: 0.9;
 }

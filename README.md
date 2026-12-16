@@ -30,32 +30,70 @@ fights its own command.
 
 ### 1. Run the server
 
-    cargo run -p sync-server --release -- --port 8080
+    cargo run -p sync-server --release
 
-On Windows (PowerShell):
-
-    cargo run -p sync-server --release -- --port 8080
+Same command on Windows (PowerShell). No port flag needed: the server starts at
+port 8080 and, if something else already has it, moves up to the next free one
+(8081, 8082, ... up to 8099). Pass `--port <n>` only if you need one specific
+port; it then fails rather than moving, so port forwarding stays predictable.
 
 ### 2. Share the link
 
-Send your friends `http://<your-ip>:8080/room/<name>`, for example:
+On startup the server prints the exact link to send, for example:
 
-    http://192.168.1.42:8080/room/friday-night
+    Send your friends this link:
 
-Anyone can open that link in a browser. No install needed.
+        http://192.168.1.42:8081/room/friday-night
 
-If you're behind a router, forward port 8080 to the host machine, or use a
-tunnel such as `tailscale` or `cloudflared`.
+Copy that line to your friends. Anyone can open it in a browser, no install
+needed. Any room name works - everyone on the same link watches together.
+
+If you're behind a router, forward **the port the server printed** to this
+machine, or use a tunnel such as `tailscale` or `cloudflared`.
 
 ### 3. (Optional) Native desktop window
 
-    cargo run -p sync-client --release -- http://192.168.1.42:8080 --room friday-night
+Use the same host and port the server printed:
+
+    cargo run -p sync-client --release -- http://192.168.1.42:8081 --room friday-night
 
 Linux system dependencies for the native window (WebKitGTK):
 
     sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libssl-dev pkg-config
 
 (Older distros may need `libwebkit2gtk-4.0-dev` and `libsoup2.4-dev` instead.)
+
+## Tests
+
+    ./scripts/test-all.sh          # Linux
+    .\scripts\test-all.ps1         # Windows
+
+**Rust** (`cargo test -p sync-server`) - 47 unit tests over the room state
+machine, the host role and the exact JSON the browser client expects, plus 32
+end-to-end tests that start the real server on an ephemeral port and drive it
+over real WebSockets.
+
+**JavaScript** (`node --test sync-server/src/static/`) - 116 tests over the pure
+logic: the clock-offset and drift projection (`static/sync-math.js`), the room
+state machine (`static/room-state.js`), and the transports, connection codes and
+handshake (`static/transport.js`, `handshake.js`, `peer.js`), the last against a
+fake `RTCPeerConnection`. No browser needed.
+
+**Browser path** - checks the seams the others cannot reach: that the JSON
+`static/app.js` builds is the JSON the server accepts, that the whole ES module
+graph resolves over HTTP with every imported name exported, and that the page
+has every element the handshake UI reaches for. Needs a running server:
+
+    node scripts/smoke-test.mjs http://127.0.0.1:8080
+
+**Conformance** - replays identical scenarios through the Rust `Room` and the
+JavaScript port and compares the results. The Rust version is the
+specification, so a disagreement is a bug in the port. Needs a running server:
+
+    node scripts/conformance.mjs http://127.0.0.1:8080
+
+See [ROADMAP.md](ROADMAP.md) for what is not yet covered, and for the
+screen-sharing plan.
 
 ## CLI
 
@@ -64,7 +102,7 @@ Linux system dependencies for the native window (WebKitGTK):
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--host <addr>` | `0.0.0.0` | Address to bind |
-| `-p, --port <n>` | `8080` | Port to bind |
+| `-p, --port <n>` | auto | Exact port to bind. Omitted: first free port from 8080 up |
 
 Useful endpoints:
 

@@ -1,0 +1,15 @@
+# Every test that does not need a running server, on Windows.
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '..')
+
+Write-Host '--- rust ---'
+cargo test -p sync-server
+
+Write-Host '--- sync maths and room state (node) ---'
+node --test sync-server/src/static/
+
+Write-Host ''
+Write-Host 'These two need a running server:'
+Write-Host '    cargo run -p sync-server --release'
+Write-Host '    node scripts/smoke-test.mjs  http://127.0.0.1:<port>   # browser path'
+Write-Host '    node scripts/conformance.mjs http://127.0.0.1:<port>   # port vs Rust'

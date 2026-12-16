@@ -15,12 +15,27 @@
  * that projection whenever it drifts.
  * ========================================================================= */
 
-'use strict';
+import {
+  expectedPosition as projectPosition,
+  measureClock,
+  needsCorrection,
+  serverNow as projectServerNow,
+  smoothOffset,
+} from '/sync-math.js';
+
+import { ANSWER, OFFER, decodeSignal, encodeSignal, expectKind } from '/handshake.js';
+import { acceptAnswer, acceptOffer, createOffer, watchConnection } from '/peer.js';
+import {
+  LocalTransport,
+  PeerTransport,
+  RoomServer,
+  WebSocketTransport,
+  attachGuestChannel,
+} from '/transport.js';
 
 /* --------------------------------------------------------------- config */
 
 const TICK_MS = 400; // watchdog interval
-const DRIFT_S = 1.5; // |drift| above this triggers a correction
 const PING_MS = 5000;
 const RECONNECT_MS = 2000;
 const NAME_KEY = 'watchparty:name';
@@ -51,8 +66,14 @@ document.title = 'Watch Party - ' + roomId;
 
 /* ---------------------------------------------------------------- state */
 
-let ws = null;
+/**
+ * Whatever we are talking to: a server over a WebSocket, the room in this very
+ * page when we are hosting, or the host over a WebRTC data channel. The rest of
+ * the UI does not care which.
+ */
+let transport = null;
 let peerId = null;
+let hostId = null;
 let pingTimer = null;
 
 let state = {
@@ -65,14 +86,14 @@ let state = {
 
 let currentVideoId = null;
 let currentTitle = 'Nothing loaded yet';
-let clockOffset = 0;
+let clockOffset = null;
 let clockRtt = null;
 let endedReported = false;
 let flashTimer = null;
 
 /* --------------------------------------------------------------- clock */
 
-const serverNow = () => Date.now() + clockOffset;
+const serverNow = () => projectServerNow(Date.now(), clockOffset);
 
 function sendPing() {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -81,20 +102,15 @@ function sendPing() {
 }
 
 function onPong(clientTime, serverTime) {
-  const now = Date.now();
-  const rtt = now - clientTime;
-  if (!(rtt >= 0) || rtt > 30000) return;
+  const sample = measureClock(clientTime, serverTime, Date.now());
+  if (!sample) return;
 
-  const offset = serverTime + rtt / 2 - now;
-  clockRtt = rtt;
-  clockOffset = clockOffset === 0 ? offset : clockOffset * 0.8 + offset * 0.2;
+  clockRtt = sample.rtt;
+  clockOffset = smoothOffset(clockOffset, sample.offset);
 }
 
 function expectedPosition() {
-  if (!state.video_id) return 0;
-  if (!state.playing) return state.position;
-  const elapsed = ((serverNow() - state.updated_at) / 1000) * state.rate;
-  return Math.max(0, state.position + elapsed);
+  return projectPosition(state, serverNow());
 }
 
 /* -------------------------------------------------------------- player */
@@ -186,13 +202,15 @@ function fetchTitle(videoId) {
 /* ------------------------------------------------------------ commands */
 
 function send(obj) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-  ws.send(JSON.stringify(obj));
-  return true;
+  if (!transport) return false;
+  return transport.send(obj);
 }
 
 function sendCommand(cmd) {
-  send({ type: 'command', command: cmd });
+  // ClientMessage::Command is a newtype variant, so serde expects the command's
+  // own fields ("kind", "position", ...) alongside the "type" tag, not nested
+  // under a "command" key. Nesting them makes the server drop every command.
+  send({ type: 'command', ...cmd });
 }
 
 function cmdToggle() {
@@ -303,7 +321,7 @@ function applyToPlayer() {
   if (state.playing && !isPlaying) player.playVideo();
   else if (!state.playing && isPlaying) player.pauseVideo();
 
-  if (Math.abs(player.getCurrentTime() - target) > DRIFT_S) {
+  if (needsCorrection(player.getCurrentTime(), target)) {
     player.seekTo(target, true);
   }
 
@@ -325,7 +343,7 @@ function watchdog() {
     else player.pauseVideo();
   }
 
-  if (Math.abs(actual - target) > DRIFT_S) {
+  if (needsCorrection(actual, target)) {
     player.seekTo(target, true);
   }
 
@@ -393,10 +411,19 @@ function renderMembers(members) {
     const li = document.createElement('li');
     li.textContent = m.name;
     if (m.id === peerId) li.classList.add('me');
+    if (m.id === hostId) {
+      li.classList.add('host');
+      li.title = 'Created the room';
+    }
     ul.appendChild(li);
   }
 
   $('count').textContent = String(members.length);
+}
+
+/// Whether this browser is hosting the room.
+function isHost() {
+  return peerId !== null && peerId === hostId;
 }
 
 function appendChat(from, text) {
@@ -442,9 +469,10 @@ function handle(msg) {
   switch (msg.type) {
     case 'welcome': {
       peerId = msg.peer_id;
+      hostId = msg.host ?? null;
       state = msg.state;
       currentVideoId = null; // force a fresh cue of whatever is playing
-      clockOffset = 0;
+      clockOffset = null;
       renderMembers(msg.members);
       applyToPlayer();
       render();
@@ -459,6 +487,9 @@ function handle(msg) {
     }
 
     case 'members':
+      // The host can change mid-session: if they leave, the role passes to
+      // whoever has been in the room longest.
+      hostId = msg.host ?? null;
       renderMembers(msg.members);
       break;
 
@@ -479,50 +510,248 @@ function handle(msg) {
   }
 }
 
+/**
+ * Start talking through a transport: announce ourselves and keep the clock in
+ * step. Identical whichever transport it is, which is the point of the
+ * abstraction.
+ */
+function useTransport(next, label) {
+  if (transport) transport.close();
+
+  transport = next;
+  next.onMessage(handle);
+
+  setConn(label);
+  send({ type: 'join', name: displayName() });
+  sendPing();
+  clearInterval(pingTimer);
+  pingTimer = setInterval(sendPing, PING_MS);
+}
+
+function stopPinging() {
+  clearInterval(pingTimer);
+  pingTimer = null;
+}
+
+/** The original path: a server process owns the room. */
 function connect() {
   setConn('connecting...');
 
-  let sock;
+  let socket;
   try {
-    sock = new WebSocket(WS_URL);
+    socket = new WebSocketTransport(WS_URL);
   } catch (err) {
     setConn('websocket unavailable', true);
     return;
   }
 
-  ws = sock;
+  socket.onOpen(() => useTransport(socket, 'connected'));
 
-  sock.onopen = () => {
-    setConn('connected');
-    send({ type: 'join', name: displayName() });
-    sendPing();
-    clearInterval(pingTimer);
-    pingTimer = setInterval(sendPing, PING_MS);
-  };
-
-  sock.onmessage = (ev) => {
-    let msg;
-    try {
-      msg = JSON.parse(ev.data);
-    } catch (err) {
-      return;
-    }
-    handle(msg);
-  };
-
-  sock.onclose = () => {
-    clearInterval(pingTimer);
-    pingTimer = null;
-    if (ws === sock) {
-      ws = null;
+  socket.onClose(() => {
+    stopPinging();
+    if (transport === socket) {
+      transport = null;
       setConn('offline - retrying...', true);
       setTimeout(connect, RECONNECT_MS);
     }
-  };
+  });
+}
 
-  sock.onerror = () => {
-    /* onclose always follows, nothing to do here */
+
+/* ------------------------------------------------- connection code ui */
+
+function setP2pStatus(text) {
+  const node = $('p2p-status');
+  if (node) node.textContent = text ?? '';
+}
+
+function setP2pBusy(busy) {
+  for (const id of ['host-btn', 'join-btn']) {
+    const node = $(id);
+    if (node) node.disabled = Boolean(busy);
+  }
+}
+
+/** Show a code to copy out, with a one-line instruction above it. */
+function showCode(code, instruction) {
+  const panel = $('p2p-panel');
+  if (panel) panel.hidden = false;
+
+  const box = $('p2p-code-box');
+  if (box) box.hidden = false;
+
+  const field = $('p2p-code');
+  if (field) field.value = code;
+
+  const label = $('p2p-code-label');
+  if (label) label.textContent = instruction;
+}
+
+/**
+ * Ask for a code to be pasted in, and run `onCode` with it.
+ *
+ * Errors are shown next to the box rather than thrown: the person pasting is
+ * the one who can fix it, and `BadCodeError` messages are written for them.
+ */
+function showPaste(instruction, onCode) {
+  const panel = $('p2p-panel');
+  if (panel) panel.hidden = false;
+
+  const box = $('p2p-paste-box');
+  if (box) box.hidden = false;
+
+  const label = $('p2p-paste-label');
+  if (label) label.textContent = instruction;
+
+  const form = $('p2p-paste-form');
+  const field = $('p2p-paste');
+  if (!form || !field) return;
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+
+    const code = field.value;
+    if (!code.trim()) return;
+
+    setP2pBusy(true);
+    setP2pStatus('Reading the code...');
+    try {
+      await onCode(code);
+      field.value = '';
+      box.hidden = true;
+    } catch (err) {
+      setP2pStatus(err.message);
+    } finally {
+      setP2pBusy(false);
+    }
   };
+}
+
+function wireP2pUi() {
+  const host = $('host-btn');
+  const join = $('join-btn');
+  const copy = $('p2p-copy');
+
+  if (host) host.addEventListener('click', () => startHosting());
+  if (join) join.addEventListener('click', () => startJoining());
+
+  if (copy) {
+    copy.addEventListener('click', async () => {
+      const field = $('p2p-code');
+      if (!field) return;
+
+      field.select();
+      try {
+        await navigator.clipboard.writeText(field.value);
+        copy.textContent = 'Copied';
+        setTimeout(() => {
+          copy.textContent = 'Copy';
+        }, 1500);
+      } catch {
+        // Clipboard access can be refused; the text is selected either way.
+        setP2pStatus('Copy it with Ctrl+C (Cmd+C on a Mac).');
+      }
+    });
+  }
+}
+
+/* ------------------------------------------------------ peer to peer */
+
+/**
+ * Hosting: this page owns the room, and guests reach it over a data channel.
+ *
+ * There is no signalling server, so the handshake is two codes passed by hand.
+ */
+let roomServer = null;
+let hostConnections = 0;
+
+async function startHosting() {
+  setP2pBusy(true);
+  setP2pStatus('Preparing your room...');
+
+  try {
+    roomServer = new RoomServer(roomId);
+    useTransport(new LocalTransport(roomServer), 'hosting');
+
+    const { pc, channel, signal, iceComplete } = await createOffer();
+
+    // A guest is only in the room once its channel is live.
+    const guestId = `guest-${(hostConnections += 1)}`;
+    channel.addEventListener('open', () => {
+      attachGuestChannel(roomServer, guestId, channel);
+      setP2pStatus('Your friend is connected.');
+      setConn('hosting - 1 connected');
+    });
+
+    watchConnection(pc, ({ text, fatal }) => {
+      setP2pStatus(text);
+      if (fatal) setConn('connection failed', true);
+    });
+
+    showCode(
+      await encodeSignal(signal),
+      'Send this code to your friend, then paste their reply below.',
+    );
+
+    if (!iceComplete) {
+      setP2pStatus(
+        'Your network was slow to report its address, so this code may be ' +
+          'incomplete. If it will not connect, try again.',
+      );
+    }
+
+    // Wait for the answer the friend pastes back.
+    awaitAnswer(pc);
+  } catch (err) {
+    setP2pStatus(`Could not start hosting: ${err.message}`);
+  } finally {
+    setP2pBusy(false);
+  }
+}
+
+function awaitAnswer(pc) {
+  showPaste('Paste your friend\u2019s reply code', async (code) => {
+    const answer = expectKind(await decodeSignal(code), ANSWER);
+    await acceptAnswer(pc, answer);
+    setP2pStatus('Reply accepted - connecting...');
+  });
+}
+
+/**
+ * Joining: the host owns the room, and we reach it over a data channel.
+ */
+async function startJoining() {
+  showPaste('Paste the code your friend sent you', async (code) => {
+    const offer = expectKind(await decodeSignal(code), OFFER);
+    setP2pStatus('Working out how to reach them...');
+
+    const { pc, signal, iceComplete } = await acceptOffer(offer, {
+      onChannel: (channel) => {
+        channel.addEventListener('open', () => {
+          useTransport(new PeerTransport(channel), 'connected to host');
+          setP2pStatus('Connected.');
+        });
+        channel.addEventListener('close', () => {
+          stopPinging();
+          setConn('host disconnected', true);
+        });
+      },
+    });
+
+    watchConnection(pc, ({ text, fatal }) => {
+      setP2pStatus(text);
+      if (fatal) setConn('connection failed', true);
+    });
+
+    showCode(
+      await encodeSignal(signal),
+      'Send this reply code back to your friend. The video starts once they paste it.',
+    );
+
+    if (!iceComplete) {
+      setP2pStatus('Your network was slow to respond; if it will not connect, try again.');
+    }
+  });
 }
 
 /* --------------------------------------------------------------- boot */
@@ -599,6 +828,7 @@ setInterval(() => {
 }, 1000);
 
 loadYouTubeApi();
+wireP2pUi();
 connect();
 setInterval(watchdog, TICK_MS);
 render();

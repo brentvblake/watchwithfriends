@@ -104,10 +104,40 @@
               <button class="btn" type="submit">Send</button>
             </form>
           </div>
+          <div class="p2p">
+            <h2>Watch without a server</h2>
+            <p class="p2p-hint">
+              Connect straight to a friend. No port forwarding, nothing hosted -
+              but you each paste a code once to get started.
+            </p>
+
+            <div class="p2p-actions">
+              <button class="btn" id="host-btn" type="button">Host a room</button>
+              <button class="btn" id="join-btn" type="button">Join a friend</button>
+            </div>
+
+            <div id="p2p-panel" hidden>
+              <p id="p2p-status" class="p2p-status"></p>
+
+              <div id="p2p-code-box" hidden>
+                <label id="p2p-code-label" for="p2p-code"></label>
+                <textarea id="p2p-code" rows="3" readonly></textarea>
+                <button class="btn" id="p2p-copy" type="button">Copy</button>
+              </div>
+
+              <form id="p2p-paste-form" hidden>
+                <div id="p2p-paste-box">
+                  <label id="p2p-paste-label" for="p2p-paste"></label>
+                  <textarea id="p2p-paste" rows="3" placeholder="wwf1:..."></textarea>
+                  <button class="btn" type="submit">Connect</button>
+                </div>
+              </form>
+            </div>
+          </div>
         </aside>
       </main>
     </div>
 
-    <script src="/app.js"></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>

@@ -159,10 +159,13 @@ export class PeerTransport {
    * @param {{send: (data: string) => void, close?: () => void,
    *          addEventListener: Function, readyState?: string}} channel
    */
-  constructor(channel) {
+  constructor(channel, options = {}) {
     this._channel = channel;
     this._handlers = [];
     this._closed = false;
+    // As in `attachGuestChannel`: connection traffic is swallowed here rather
+    // than handed to the room.
+    this._intercept = options.intercept ?? (() => false);
 
     channel.addEventListener('message', (event) => {
       let message;
@@ -172,6 +175,7 @@ export class PeerTransport {
         // A peer that sends rubbish is ignored, not trusted and not fatal.
         return;
       }
+      if (this._intercept(message)) return;
       this._emit(message);
     });
   }
@@ -215,7 +219,13 @@ export class PeerTransport {
  * @param {string} peerId
  * @param {{send: Function, addEventListener: Function, readyState?: string}} channel
  */
-export function attachGuestChannel(server, peerId, channel) {
+export function attachGuestChannel(server, peerId, channel, options = {}) {
+  // Lets the caller swallow messages that are about the connection rather than
+  // the room - renegotiation, for one - before the room ever sees them.
+  //
+  // Deliberately synchronous: delivery to the room must not be deferred, so
+  // this answers "is this mine?" and starts any async work of its own.
+  const intercept = options.intercept ?? (() => false);
   let detached = false;
 
   const detach = () => {
@@ -242,6 +252,7 @@ export function attachGuestChannel(server, peerId, channel) {
     } catch {
       return;
     }
+    if (intercept(message)) return;
     server.deliver(peerId, message);
   });
 

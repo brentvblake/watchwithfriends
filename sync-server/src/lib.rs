@@ -32,6 +32,8 @@ pub const HANDSHAKE_JS: &str = include_str!("static/handshake.js");
 pub const PEER_JS: &str = include_str!("static/peer.js");
 pub const TRANSPORT_JS: &str = include_str!("static/transport.js");
 pub const ROOM_STATE_JS: &str = include_str!("static/room-state.js");
+pub const NEGOTIATION_JS: &str = include_str!("static/negotiation.js");
+pub const SCREEN_JS: &str = include_str!("static/screen.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
 
@@ -73,6 +75,8 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/peer.js", get(peer_js))
         .route("/transport.js", get(transport_js))
         .route("/room-state.js", get(room_state_js))
+        .route("/negotiation.js", get(negotiation_js))
+        .route("/screen.js", get(screen_js))
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
         .route("/healthz", get(healthz))
@@ -112,6 +116,14 @@ async fn transport_js() -> Response {
 
 async fn room_state_js() -> Response {
     asset_response(ROOM_STATE_JS, "application/javascript; charset=utf-8")
+}
+
+async fn negotiation_js() -> Response {
+    asset_response(NEGOTIATION_JS, "application/javascript; charset=utf-8")
+}
+
+async fn screen_js() -> Response {
+    asset_response(SCREEN_JS, "application/javascript; charset=utf-8")
 }
 
 async fn sync_math_js() -> Response {

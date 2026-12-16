@@ -26,6 +26,23 @@ import {
 import { ANSWER, OFFER, decodeSignal, encodeSignal, expectKind } from '/handshake.js';
 import { acceptAnswer, acceptOffer, createOffer, watchConnection } from '/peer.js';
 import {
+  RTC_ENVELOPE,
+  createNegotiator,
+  isNegotiationMessage,
+  onRemoteStream,
+} from '/negotiation.js';
+import {
+  CaptureError,
+  DEFAULT_QUALITY,
+  QUALITY,
+  applyQuality,
+  audioAdvice,
+  canCapture,
+  captureScreen,
+  readOutboundStats,
+  stopCapture,
+} from '/screen.js';
+import {
   LocalTransport,
   PeerTransport,
   RoomServer,
@@ -655,6 +672,171 @@ function wireP2pUi() {
   }
 }
 
+
+/* --------------------------------------------------------- screen share */
+
+/** The connection a screen share would go out over, once a guest is attached. */
+let sharePc = null;
+let shareStream = null;
+let shareSender = null;
+let shareStatsTimer = null;
+
+function setShareAvailable(available) {
+  const button = $('share-btn');
+  if (button) button.disabled = !available;
+
+  const hint = $('share-hint');
+  if (hint && available) hint.textContent = 'Share any window - Stremio, a player, anything.';
+}
+
+function setShareStatus(text) {
+  const node = $('share-status');
+  if (node) node.textContent = text ?? '';
+}
+
+/** Host: start sharing a window with whoever is connected. */
+async function startSharing() {
+  if (!sharePc) {
+    setShareStatus('Connect to your friend first.');
+    return;
+  }
+
+  if (!canCapture()) {
+    setShareStatus(
+      'This browser will not allow screen capture here. Open the app from the ' +
+        'localhost address it printed, not from an IP address.',
+    );
+    return;
+  }
+
+  const quality = $('share-quality')?.value ?? DEFAULT_QUALITY;
+
+  try {
+    shareStream = await captureScreen({ quality });
+
+    const [track] = shareStream.getVideoTracks();
+    shareSender = sharePc.addTrack(track, shareStream);
+
+    // Audio only comes through on some platform and capture-mode combinations.
+    for (const audio of shareStream.getAudioTracks()) {
+      sharePc.addTrack(audio, shareStream);
+    }
+
+    // Adding the track fires negotiationneeded, which the negotiator answers
+    // over the data channel - no codes to swap.
+    const preset = await applyQuality(shareSender, quality);
+    setShareStatus(`Sharing at up to ${preset.label}.`);
+
+    const advice = audioAdvice(shareStream);
+    if (advice) setShareStatus(`Sharing at up to ${preset.label}. ${advice}`);
+
+    // Stop tidily when the person uses the browser's own "stop sharing".
+    track.addEventListener('ended', () => stopSharing());
+
+    $('share-btn').textContent = 'Stop sharing';
+    startShareStats();
+  } catch (err) {
+    const message = err instanceof CaptureError ? err.message : `Screen sharing failed: ${err.message}`;
+    setShareStatus(message);
+    stopSharing();
+  }
+}
+
+function stopSharing() {
+  clearInterval(shareStatsTimer);
+  shareStatsTimer = null;
+
+  if (shareSender && sharePc) {
+    try {
+      sharePc.removeTrack(shareSender);
+    } catch {
+      // The connection may already be gone; nothing to undo.
+    }
+  }
+  shareSender = null;
+
+  stopCapture(shareStream);
+  shareStream = null;
+
+  const button = $('share-btn');
+  if (button) button.textContent = 'Share a window';
+  setShareStatus('Not sharing.');
+}
+
+/**
+ * Report what is actually going out.
+ *
+ * Without this, "it looks bad" has no explanation, and the usual cause - the
+ * host's upload - cannot be seen from the guest's end at all.
+ */
+function startShareStats() {
+  clearInterval(shareStatsTimer);
+
+  shareStatsTimer = setInterval(async () => {
+    if (!sharePc || !shareStream) return;
+
+    const stats = await readOutboundStats(sharePc);
+    if (!stats) return;
+
+    const size = stats.width && stats.height ? `${stats.width}x${stats.height}` : '';
+    const fps = stats.framesPerSecond ? `${Math.round(stats.framesPerSecond)}fps` : '';
+    const limited =
+      stats.qualityLimitation && stats.qualityLimitation !== 'none'
+        ? ` - limited by ${stats.qualityLimitation}`
+        : '';
+
+    const node = $('share-stats');
+    if (node) node.textContent = [size, fps].filter(Boolean).join(' ') + limited;
+  }, 2000);
+}
+
+/** Guest: show the window the host is sharing. */
+function showSharedScreen(stream) {
+  const video = $('shared-video');
+  if (!video) return;
+
+  video.srcObject = stream;
+  video.hidden = false;
+  // The stream arrives without a gesture, so it has to start muted; the guest
+  // unmutes with the control on the element.
+  video.muted = true;
+  video.play().catch(() => {
+    setShareStatus('Click the shared video to start it.');
+  });
+
+  const wrap = $('shared-wrap');
+  if (wrap) wrap.hidden = false;
+  setShareStatus('Your friend is sharing their screen. Unmute it to hear sound.');
+}
+
+function wireShareUi() {
+  const button = $('share-btn');
+  if (button) {
+    button.addEventListener('click', () => {
+      if (shareStream) stopSharing();
+      else startSharing();
+    });
+  }
+
+  const quality = $('share-quality');
+  if (quality) {
+    for (const [key, preset] of Object.entries(QUALITY)) {
+      const option = document.createElement('option');
+      option.value = key;
+      option.textContent = preset.label;
+      option.selected = key === DEFAULT_QUALITY;
+      quality.appendChild(option);
+    }
+
+    // Changing quality mid-share takes effect without renegotiating.
+    quality.addEventListener('change', async () => {
+      if (!shareSender) return;
+      const preset = await applyQuality(shareSender, quality.value);
+      setShareStatus(`Sharing at up to ${preset.label}.`);
+    });
+  }
+}
+
 /* ------------------------------------------------------ peer to peer */
 
 /**
@@ -677,8 +859,25 @@ async function startHosting() {
 
     // A guest is only in the room once its channel is live.
     const guestId = `guest-${(hostConnections += 1)}`;
+
+    // Once the channel is open it doubles as a signalling channel, so starting
+    // a screen share later needs no further code swapping.
+    const negotiator = createNegotiator(pc, {
+      send: (msg) => channel.send(JSON.stringify(msg)),
+      polite: false,
+      onError: (err) => setP2pStatus(`Could not renegotiate: ${err.message}`),
+    });
+
     channel.addEventListener('open', () => {
-      attachGuestChannel(roomServer, guestId, channel);
+      attachGuestChannel(roomServer, guestId, channel, {
+        intercept: (msg) => {
+          if (!isNegotiationMessage(msg)) return false;
+          negotiator.handle(msg);
+          return true;
+        },
+      });
+      sharePc = pc;
+      setShareAvailable(true);
       setP2pStatus('Your friend is connected.');
       setConn('hosting - 1 connected');
     });
@@ -727,8 +926,24 @@ async function startJoining() {
 
     const { pc, signal, iceComplete } = await acceptOffer(offer, {
       onChannel: (channel) => {
+        const negotiator = createNegotiator(pc, {
+          send: (msg) => channel.send(JSON.stringify(msg)),
+          // The guest gives way if both sides ever offer at once.
+          polite: true,
+          onError: (err) => setP2pStatus(`Could not renegotiate: ${err.message}`),
+        });
+
         channel.addEventListener('open', () => {
-          useTransport(new PeerTransport(channel), 'connected to host');
+          useTransport(
+            new PeerTransport(channel, {
+              intercept: (msg) => {
+                if (!isNegotiationMessage(msg)) return false;
+                negotiator.handle(msg);
+                return true;
+              },
+            }),
+            'connected to host',
+          );
           setP2pStatus('Connected.');
         });
         channel.addEventListener('close', () => {
@@ -737,6 +952,9 @@ async function startJoining() {
         });
       },
     });
+
+    // The host may start sharing at any point; the track simply arrives.
+    onRemoteStream(pc, (stream) => showSharedScreen(stream));
 
     watchConnection(pc, ({ text, fatal }) => {
       setP2pStatus(text);
@@ -829,6 +1047,8 @@ setInterval(() => {
 
 loadYouTubeApi();
 wireP2pUi();
+wireShareUi();
+setShareAvailable(false);
 connect();
 setInterval(watchdog, TICK_MS);
 render();

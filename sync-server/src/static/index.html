@@ -116,6 +116,23 @@
               <button class="btn" id="join-btn" type="button">Join a friend</button>
             </div>
 
+            <div class="share">
+              <h2>Share your screen</h2>
+              <p class="p2p-hint" id="share-hint">
+                Connect to a friend first, then you can share any window.
+              </p>
+
+              <div class="p2p-actions">
+                <button class="btn" id="share-btn" type="button" disabled>
+                  Share a window
+                </button>
+                <select id="share-quality" aria-label="Share quality"></select>
+              </div>
+
+              <p class="p2p-status" id="share-status">Not sharing.</p>
+              <p class="share-stats" id="share-stats"></p>
+            </div>
+
             <div id="p2p-panel" hidden>
               <p id="p2p-status" class="p2p-status"></p>
 
@@ -135,6 +152,9 @@
             </div>
           </div>
         </aside>
+        <div id="shared-wrap" class="shared-wrap" hidden>
+          <video id="shared-video" class="shared-video" controls playsinline hidden></video>
+        </div>
       </main>
     </div>
 

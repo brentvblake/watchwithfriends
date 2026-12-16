@@ -127,6 +127,13 @@ const requiredIds = [
   'p2p-paste-box',
   'p2p-paste-label',
   'p2p-paste-form',
+  'share-btn',
+  'share-quality',
+  'share-status',
+  'share-stats',
+  'share-hint',
+  'shared-wrap',
+  'shared-video',
 ];
 const missingIds = requiredIds.filter((id) => !indexHtml.includes(`id="${id}"`));
 check(missingIds.length === 0, 'the page has every element the UI needs', missingIds.join(', '));

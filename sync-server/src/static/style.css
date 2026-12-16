@@ -437,3 +437,44 @@ body {
   line-height: 1.4;
   opacity: 0.9;
 }
+
+/* ------------------------------------------------------- screen share */
+
+.share {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.share h2 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.share select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.3rem;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.share-stats {
+  margin: 0.25rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  opacity: 0.6;
+}
+
+.shared-wrap {
+  margin-top: 0.75rem;
+}
+
+.shared-video {
+  width: 100%;
+  max-height: 80vh;
+  background: #000;
+  border-radius: 0.35rem;
+}

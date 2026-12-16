@@ -687,3 +687,54 @@ test('the websocket transport will not send before it is open', () => {
 
   assert.equal(transport.send({ type: 'ping', client_time: 1 }), false);
 });
+
+/* --------------------------------------------------------- interception */
+
+test('connection traffic never reaches the host’s room', async () => {
+  // Renegotiation travels over the same channel as room messages. If it leaked
+  // through, the room would quietly ignore it and screen sharing would never
+  // negotiate.
+  const server = new RoomServer('movie-night');
+  const channel = fakeChannel();
+  const intercepted = [];
+
+  attachGuestChannel(server, 'guest-1', channel, {
+    intercept: (msg) => {
+      if (msg.type !== 'rtc') return false;
+      intercepted.push(msg);
+      return true;
+    },
+  });
+
+  channel.receive({ type: 'join', name: 'Guest' });
+  channel.receive({ type: 'rtc', signal: { type: 'offer', sdp: 'x' } });
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.equal(intercepted.length, 1);
+  assert.equal(server.room.memberList().length, 1, 'the join should still apply');
+});
+
+test('connection traffic never reaches the guest’s UI', async () => {
+  const channel = fakeChannel();
+  const seen = [];
+  const intercepted = [];
+
+  const transport = new PeerTransport(channel, {
+    intercept: (msg) => {
+      if (msg.type !== 'rtc') return false;
+      intercepted.push(msg);
+      return true;
+    },
+  });
+  transport.onMessage((msg) => seen.push(msg));
+
+  channel.receive({ type: 'rtc', signal: { type: 'answer', sdp: 'x' } });
+  channel.receive({ type: 'sync', state: { position: 1 } });
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.equal(intercepted.length, 1);
+  assert.deepEqual(
+    seen.map((m) => m.type),
+    ['sync'],
+  );
+});

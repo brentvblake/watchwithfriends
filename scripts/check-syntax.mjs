@@ -20,8 +20,10 @@ const staticDir = join(here, '..', 'sync-server', 'src', 'static');
 const modules = [
   'app.js',
   'handshake.js',
+  'negotiation.js',
   'peer.js',
   'room-state.js',
+  'screen.js',
   'sync-math.js',
   'transport.js',
 ];

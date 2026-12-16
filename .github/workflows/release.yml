@@ -92,10 +92,24 @@ jobs:
           cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" \
              "${{ matrix.artifact }}"
 
+      # The app verifies this before replacing itself, so a download that was
+      # cut short cannot leave somebody with a binary that will not start.
+      - name: Checksum
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null; then
+            sha256sum "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
+          else
+            shasum -a 256 "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
+          fi
+          cat "${{ matrix.artifact }}.sha256"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}
+            ${{ matrix.artifact }}.sha256
 
   release:
     needs: build
@@ -110,7 +124,9 @@ jobs:
         with:
           files: |
             watch-party-linux
+            watch-party-linux.sha256
             watch-party-windows.exe
+            watch-party-windows.exe.sha256
           body: |
             ## Watch a video together
 
@@ -130,3 +146,7 @@ jobs:
             Windows may warn that it does not recognise the program. That is
             because it is not signed by a company; choose "More info" and "Run
             anyway" if you trust the download.
+
+            Once you have it, the app updates itself: it tells you when a new
+            version is out and replaces itself in one click. The `.sha256`
+            files are what it checks the download against before doing so.

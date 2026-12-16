@@ -717,6 +717,82 @@ async function announceUpdates() {
   }
 
   bar.hidden = false;
+
+  // Offer the one-click path only where it will actually work. A button that
+  // fails is worse than a download link that does not.
+  await offerSelfUpdate(result.version);
+}
+
+/**
+ * Show the "Update now" button, if this build can replace itself.
+ *
+ * It cannot when running from a build tree, where the next `cargo build` would
+ * undo it, or from a folder it has no write access to.
+ */
+async function offerSelfUpdate(version) {
+  let readiness;
+  try {
+    readiness = await fetch('/update/readiness').then((r) => r.json());
+  } catch {
+    return;
+  }
+
+  const button = $('update-now');
+  if (!button) return;
+
+  if (readiness?.status !== 'ready') {
+    // Say why, quietly, rather than leaving a missing button unexplained.
+    if (readiness?.reason) {
+      const note = $('update-note');
+      if (note) note.textContent = readiness.reason;
+    }
+    return;
+  }
+
+  button.hidden = false;
+  button.addEventListener('click', () => applySelfUpdate(button, version), { once: true });
+}
+
+/** Download, verify and install the new version. */
+async function applySelfUpdate(button, version) {
+  const note = $('update-note');
+  const setNote = (text) => {
+    if (note) note.textContent = text;
+  };
+
+  button.disabled = true;
+  button.textContent = 'Updating...';
+  setNote(`Downloading ${version} and checking it against its published checksum.`);
+
+  let result;
+  try {
+    const response = await fetch('/update/apply', { method: 'POST' });
+    result = await response.json();
+  } catch (err) {
+    button.disabled = false;
+    button.textContent = 'Update now';
+    setNote(`The update could not be applied: ${err.message}`);
+    return;
+  }
+
+  if (!result?.ok) {
+    button.disabled = false;
+    button.textContent = 'Update now';
+    setNote(result?.error ?? 'The update could not be applied.');
+    return;
+  }
+
+  // The new binary is in place, but this process is still the old one.
+  button.textContent = 'Restart to finish';
+  button.disabled = true;
+  setNote(
+    `Version ${result.version} is installed. Close this window and open the app ` +
+      `again to use it. Your previous version was kept at ${result.previous} in ` +
+      `case anything goes wrong.`,
+  );
+
+  const link = $('update-link');
+  if (link) link.hidden = true;
 }
 
 /* --------------------------------------------------------- screen share */

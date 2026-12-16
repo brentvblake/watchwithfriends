@@ -230,9 +230,15 @@ What the current tests do *not* cover, worst first:
       the browser, so it costs no Rust dependency and no binary size. The
       release workflow now refuses a tag that disagrees with the crate version,
       because a mismatch makes the check either nag forever or never fire.
-- [ ] One-click self-update, replacing the binary in place rather than handing
-      over a download. Needs a checksum published with each release, and the
-      Windows trick of renaming a running executable rather than overwriting it
+- [x] One-click self-update (`src/update.rs`). Each release now publishes a
+      `.sha256`, which is verified before anything is replaced; the current
+      binary is renamed aside rather than overwritten, which is what makes it
+      work on Windows, and is kept so a bad update can be undone. Refuses to
+      run from a build tree or a folder it cannot write to, and the client
+      supplies no URL at all - the server derives it, so a page cannot choose
+      what gets downloaded.
+- [ ] Verify a self-update on Windows. The rename-while-running behaviour is
+      the part that differs most between the two platforms
 - [ ] Remember display name between sessions
 - [ ] Graceful behaviour when the host's upload cannot keep up
 - [ ] Guest-to-host sharing, if it is ever wanted (the glare guard is already

@@ -43,6 +43,13 @@ async fn main() -> anyhow::Result<()> {
 
     let args = Args::parse();
 
+    // An update leaves the previous binary beside this one, because Windows
+    // keeps it mapped while the old process is running. By now that process
+    // has gone, so it can be removed.
+    if let Ok(path) = std::env::current_exe() {
+        sync_server::update::clean_up_backup(&path);
+    }
+
     let app = app();
 
     let listener = match args.port {

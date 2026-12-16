@@ -45,11 +45,19 @@ Nobody needs Rust, cargo or a terminal.
 
 Leave the small black window open while you watch - closing it stops the app.
 
-**Updates.** The app checks GitHub for a newer release when it starts, and
-shows a bar at the top with a direct download link when there is one. You do
-not have to come back here to look. The check is one anonymous request to
-GitHub's API, cached for six hours, and it sends nothing about you - if you are
-offline it simply says nothing.
+**Updates.** The app checks GitHub for a newer release when it starts and shows
+a bar at the top when there is one, with an **Update now** button that
+downloads and installs it in a single click. Restart the app and you are on the
+new version. You never have to come back here.
+
+Before replacing anything it checks the download against the `.sha256` published
+with the release, so an interrupted download cannot leave you with a broken app,
+and it keeps your previous version alongside as `.old` in case the new one
+misbehaves. It will decline to update a build running from a `target/` directory
+or from a folder it cannot write to, and says so.
+
+The check is one anonymous request to GitHub's API, cached for six hours, and it
+sends nothing about you. Offline, it simply says nothing.
 
 On Windows, SmartScreen may say it does not recognise the program. That is
 because it is not signed by a company, not because anything is wrong with it;

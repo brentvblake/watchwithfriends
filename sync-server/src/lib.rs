@@ -3,6 +3,7 @@
 
 pub mod protocol;
 pub mod room;
+pub mod update;
 
 use std::sync::Arc;
 
@@ -87,6 +88,8 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/style.css", get(style_css))
         .route("/healthz", get(healthz))
         .route("/version", get(version))
+        .route("/update/readiness", get(update_readiness))
+        .route("/update/apply", axum::routing::post(update_apply))
         .route("/rooms", get(list_rooms))
         .route("/ws/:id", get(ws_handler))
         .with_state(state)
@@ -155,6 +158,46 @@ fn asset_response(body: &'static str, content_type: &'static str) -> Response {
 
 async fn healthz() -> &'static str {
     "ok"
+}
+
+/// Whether this build can replace itself, and why not if it cannot.
+async fn update_readiness() -> Json<serde_json::Value> {
+    let readiness = match std::env::current_exe() {
+        Ok(path) => crate::update::readiness(&path),
+        Err(err) => crate::update::Readiness::Refused {
+            reason: format!("Could not find this program on disk: {err}"),
+        },
+    };
+
+    Json(serde_json::to_value(readiness).unwrap_or_else(|_| serde_json::json!({})))
+}
+
+/// Replace this program with the newest release.
+///
+/// Takes no parameters at all, deliberately: the download URL is worked out
+/// server-side from the GitHub release, so a page cannot talk the program into
+/// fetching something else.
+async fn update_apply() -> Response {
+    match crate::update::apply_update(env!("CARGO_PKG_VERSION")).await {
+        Ok(applied) => {
+            info!(version = %applied.version, "updated; restart required");
+            Json(serde_json::json!({
+                "ok": true,
+                "version": applied.version,
+                "previous": applied.previous,
+                "restart_required": applied.restart_required,
+            }))
+            .into_response()
+        }
+        Err(err) => {
+            warn!(error = %err, "update failed");
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "ok": false, "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    }
 }
 
 /// What this build is, so the page can ask GitHub whether it is behind.

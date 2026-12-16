@@ -144,22 +144,33 @@ async fn handle_socket(socket: WebSocket, state: AppState, room_id: String) {
     let (mut sink, mut stream) = socket.split();
     let mut rx = room.subscribe();
 
-    // Outgoing: everything the room broadcasts goes to this peer.
+    // Messages addressed to this peer alone. These must never reach the rest
+    // of the room, so they travel on a private channel instead of `room.tx`.
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<ServerMessage>(16);
+
+    // Outgoing: everything the room broadcasts, plus anything sent to us directly.
     let send_task = tokio::spawn(async move {
         loop {
-            match rx.recv().await {
-                Ok(msg) => {
-                    let Ok(text) = serde_json::to_string(&msg) else {
+            let msg = tokio::select! {
+                direct = direct_rx.recv() => match direct {
+                    Some(msg) => msg,
+                    None => break,
+                },
+                received = rx.recv() => match received {
+                    Ok(msg) => msg,
+                    Err(broadcast::error::RecvError::Lagged(n)) => {
+                        warn!(lagged = n, "dropped messages for a slow client");
                         continue;
-                    };
-                    if sink.send(Message::Text(text)).await.is_err() {
-                        break;
                     }
-                }
-                Err(broadcast::error::RecvError::Lagged(n)) => {
-                    warn!(lagged = n, "dropped messages for a slow client");
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+            };
+
+            let Ok(text) = serde_json::to_string(&msg) else {
+                continue;
+            };
+            if sink.send(Message::Text(text)).await.is_err() {
+                break;
             }
         }
     });
@@ -187,7 +198,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, room_id: String) {
                         if !joined {
                             joined = true;
                             info!(room = %room_in.id, peer = %peer_in, "peer joined");
-                            let _ = room_in.tx.send(ServerMessage::Welcome {
+                            let _ = direct_tx.send(ServerMessage::Welcome {
                                 room: room_in.id.clone(),
                                 peer_id: peer_in.clone(),
                                 server_time: now_millis(),
@@ -206,7 +217,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, room_id: String) {
                         }
                     }
                     Ok(ClientMessage::Ping { client_time }) => {
-                        let _ = room_in.tx.send(ServerMessage::Pong {
+                        let _ = direct_tx.send(ServerMessage::Pong {
                             client_time,
                             server_time: now_millis(),
                         });

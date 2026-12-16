@@ -229,6 +229,10 @@ function cmdLoad(input) {
     flash('That does not look like a YouTube link or video id.');
     return;
   }
+  if (!playerReady) {
+    flash('The player is still starting up - try again in a moment.');
+    return;
+  }
   currentVideoId = videoId;
   endedReported = false;
   player.cueVideoById({ videoId: videoId, startSeconds: 0 });

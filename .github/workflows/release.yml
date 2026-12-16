@@ -58,6 +58,22 @@ jobs:
         with:
           node-version: '24'
 
+      # The app compares its own CARGO_PKG_VERSION against the latest release
+      # tag to decide whether an update exists. If the two ever disagree it
+      # either nags forever or never notices, so they are checked here rather
+      # than trusted.
+      - name: The tag must match the crate version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          crate=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          echo "tag=$tag crate=$crate"
+          if [ "$tag" != "$crate" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $crate"
+            exit 1
+          fi
+
       - name: Test
         run: cargo test -p sync-server
 

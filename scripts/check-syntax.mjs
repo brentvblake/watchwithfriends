@@ -26,6 +26,7 @@ const modules = [
   'screen.js',
   'sync-math.js',
   'transport.js',
+  'update.js',
 ];
 
 // `node --check` treats .js as CommonJS and chokes on `import`, so each file

@@ -25,6 +25,7 @@ import {
 
 import { ANSWER, OFFER, decodeSignal, encodeSignal, expectKind } from '/handshake.js';
 import { acceptAnswer, acceptOffer, createOffer, watchConnection } from '/peer.js';
+import { checkForUpdate } from '/update.js';
 import {
   RTC_ENVELOPE,
   createNegotiator,
@@ -671,6 +672,53 @@ function wireP2pUi() {
 }
 
 
+
+/* -------------------------------------------------------------- updates */
+
+/**
+ * Tell the person when a newer build exists.
+ *
+ * Deliberately quiet: if GitHub cannot be reached, or the version cannot be
+ * worked out, nothing is shown at all. An update notice that appears when
+ * there is no update is worse than no notice.
+ */
+async function announceUpdates() {
+  let build;
+  try {
+    build = await fetch('/version').then((r) => r.json());
+  } catch {
+    return;
+  }
+
+  if (!build?.version || !build?.repo) return;
+
+  const result = await checkForUpdate({ repo: build.repo, current: build.version });
+  if (!result.update) return;
+
+  const bar = $('update-bar');
+  const text = $('update-text');
+  const link = $('update-link');
+  if (!bar || !text || !link) return;
+
+  text.textContent = `Version ${result.version} is available. You have ${build.version}.`;
+
+  if (result.assetUrl) {
+    link.href = result.assetUrl;
+    link.textContent = 'Download it';
+    // Straight to the file, so nobody has to find the right one on a
+    // release page.
+    link.setAttribute('download', '');
+  } else {
+    // No build for this platform, so send them to the page rather than to a
+    // binary that will not run.
+    link.href = result.releaseUrl;
+    link.textContent = 'See the release';
+    link.removeAttribute('download');
+  }
+
+  bar.hidden = false;
+}
+
 /* --------------------------------------------------------- screen share */
 
 /** The connection a screen share would go out over, once a guest is attached. */
@@ -1045,6 +1093,7 @@ loadYouTubeApi();
 wireP2pUi();
 wireShareUi();
 setShareAvailable(false);
+announceUpdates();
 connect();
 setInterval(watchdog, TICK_MS);
 render();

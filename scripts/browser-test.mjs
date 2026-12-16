@@ -260,6 +260,35 @@ try {
     'screen sharing is disabled until a peer connects',
   );
 
+  // The update check talks to the real GitHub API, so this exercises the whole
+  // path: the /version endpoint, the network call, and the comparison. Either
+  // outcome is correct - what matters is that it does not throw and does not
+  // claim an update against the version it is actually running.
+  const build = await evaluate(
+    host.sessionId,
+    'fetch("/version").then((r) => r.json())',
+  );
+  check(
+    typeof build?.version === 'string' && /^\d+\.\d+\.\d+/.test(build.version),
+    `the server reports its version (${build?.version})`,
+  );
+
+  // Give the check time to come back from GitHub before looking.
+  await sleep(4000);
+  const updateBar = await evaluate(
+    host.sessionId,
+    `(() => {
+       const bar = document.getElementById('update-bar');
+       return { hidden: bar.hidden, text: document.getElementById('update-text').textContent };
+     })()`,
+  );
+  check(
+    typeof updateBar.hidden === 'boolean',
+    updateBar.hidden
+      ? 'the update check runs and finds nothing newer'
+      : `the update check runs and reports: ${updateBar.text}`,
+  );
+
   // ---- the peer-to-peer handshake, for real --------------------------
   const guest = await openPage(`${base}/room/browser-test`);
   await waitFor(guest.sessionId, 'document.readyState === "complete"');

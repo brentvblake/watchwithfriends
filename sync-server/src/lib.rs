@@ -34,8 +34,13 @@ pub const TRANSPORT_JS: &str = include_str!("static/transport.js");
 pub const ROOM_STATE_JS: &str = include_str!("static/room-state.js");
 pub const NEGOTIATION_JS: &str = include_str!("static/negotiation.js");
 pub const SCREEN_JS: &str = include_str!("static/screen.js");
+pub const UPDATE_JS: &str = include_str!("static/update.js");
 pub const SYNC_MATH_JS: &str = include_str!("static/sync-math.js");
 pub const STYLE_CSS: &str = include_str!("static/style.css");
+
+/// Where this build came from, for the update check. Changing the fork or the
+/// account means changing this.
+pub const REPO: &str = "brentvblake/watchwithfriends";
 
 /// Longest display name we keep; longer ones are truncated.
 pub const MAX_NAME_LEN: usize = 24;
@@ -77,9 +82,11 @@ pub fn app_with_state(state: AppState) -> Router {
         .route("/room-state.js", get(room_state_js))
         .route("/negotiation.js", get(negotiation_js))
         .route("/screen.js", get(screen_js))
+        .route("/update.js", get(update_js))
         .route("/sync-math.js", get(sync_math_js))
         .route("/style.css", get(style_css))
         .route("/healthz", get(healthz))
+        .route("/version", get(version))
         .route("/rooms", get(list_rooms))
         .route("/ws/:id", get(ws_handler))
         .with_state(state)
@@ -126,6 +133,10 @@ async fn screen_js() -> Response {
     asset_response(SCREEN_JS, "application/javascript; charset=utf-8")
 }
 
+async fn update_js() -> Response {
+    asset_response(UPDATE_JS, "application/javascript; charset=utf-8")
+}
+
 async fn sync_math_js() -> Response {
     asset_response(SYNC_MATH_JS, "application/javascript; charset=utf-8")
 }
@@ -144,6 +155,18 @@ fn asset_response(body: &'static str, content_type: &'static str) -> Response {
 
 async fn healthz() -> &'static str {
     "ok"
+}
+
+/// What this build is, so the page can ask GitHub whether it is behind.
+///
+/// Taken from the crate version, which the release workflow checks against the
+/// pushed tag - otherwise the two drift and the app nags about an update that
+/// does not exist.
+async fn version() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "repo": REPO,
+    }))
 }
 
 async fn list_rooms(State(state): State<AppState>) -> Json<serde_json::Value> {

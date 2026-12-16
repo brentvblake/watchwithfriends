@@ -478,3 +478,21 @@ body {
   background: #000;
   border-radius: 0.35rem;
 }
+
+/* -------------------------------------------------------- update notice */
+
+.update-bar {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 0.5rem 1rem;
+  background: #2c4a6e;
+  font-size: 0.85rem;
+}
+
+.update-bar a {
+  color: #fff;
+  font-weight: 600;
+}

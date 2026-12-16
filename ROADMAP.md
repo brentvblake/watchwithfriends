@@ -225,6 +225,14 @@ What the current tests do *not* cover, worst first:
       real uplink and a real Stremio window
 
 ### 5. Polish
+- [x] Update check: the app asks GitHub on startup and shows a direct download
+      link when a newer release exists, so nobody has to go looking. Runs in
+      the browser, so it costs no Rust dependency and no binary size. The
+      release workflow now refuses a tag that disagrees with the crate version,
+      because a mismatch makes the check either nag forever or never fire.
+- [ ] One-click self-update, replacing the binary in place rather than handing
+      over a download. Needs a checksum published with each release, and the
+      Windows trick of renaming a running executable rather than overwriting it
 - [ ] Remember display name between sessions
 - [ ] Graceful behaviour when the host's upload cannot keep up
 - [ ] Guest-to-host sharing, if it is ever wanted (the glare guard is already

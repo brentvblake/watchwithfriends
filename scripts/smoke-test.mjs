@@ -134,6 +134,9 @@ const requiredIds = [
   'share-hint',
   'shared-wrap',
   'shared-video',
+  'update-bar',
+  'update-text',
+  'update-link',
 ];
 const missingIds = requiredIds.filter((id) => !indexHtml.includes(`id="${id}"`));
 check(missingIds.length === 0, 'the page has every element the UI needs', missingIds.join(', '));
